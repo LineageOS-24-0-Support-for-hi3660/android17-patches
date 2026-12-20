@@ -1,0 +1,16 @@
+diff --git a/mkbootimg.mk b/mkbootimg.mk
+index 8d8dc11..df8a529 100644
+--- a/mkbootimg.mk
++++ b/mkbootimg.mk
+@@ -63,9 +63,9 @@ endif # BOARD_CUSTOM_BOOTIMG_HAS_RAMDISK
+ # recovery_ramdisk.img
+ #
+ 
+-INTERNAL_CUSTOM_RECOVERYIMAGE_ARGS := --kernel /dev/null --ramdisk $(recovery_ramdisk) --cmdline "buildvariant=$(TARGET_BUILD_VARIANT)"
++INTERNAL_CUSTOM_RECOVERYIMAGE_ARGS := --kernel $(INSTALLED_KERNEL_TARGET) --ramdisk $(recovery_ramdisk) --cmdline "buildvariant=$(TARGET_BUILD_VARIANT)"
+ 
+-$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(AVBTOOL) $(recovery_ramdisk)
++$(INSTALLED_RECOVERYIMAGE_TARGET): $(MKBOOTIMG) $(AVBTOOL) $(INSTALLED_KERNEL_TARGET) $(recovery_ramdisk)
+ 	@echo "----- Making recovery image ------"
+ 	$(hide) $(MKBOOTIMG) $(INTERNAL_CUSTOM_RECOVERYIMAGE_ARGS) $(INTERNAL_MKBOOTIMG_VERSION_ARGS) --output $@
+ 	$(hide) $(call assert-max-image-size,$@,$(BOARD_RECOVERYIMAGE_PARTITION_SIZE))

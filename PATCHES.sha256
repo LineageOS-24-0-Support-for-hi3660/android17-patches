@@ -37,3 +37,5 @@ b9d4aa7bc8de33cebec7f1922c34f34f44efecbbc2dc4a2c9c377dfff9a2f120  0032-framework
 3bb86aa7cf47880e9225733b06bd7bafe03accd22797673307ef7f63c90f0936  0037-hardware-hisi-Guard-failed-and-short-signal-responses.patch
 537a47b836ab48b9b7e68739ec64c7214b6f033aba708c7e3665aedd0d64aef5  0038-hi3660-common-Merge-Balong-modem-config.patch
 e34256dffeb602c82dc74c88a9d48446d8f85b476d5f649600667c51d19ffd44  0039-hi3660-common-Enable-Codec2-software-audio.patch
+9a67b7169ab6611f38f3485fbce40fd86d0706ede1b3cd41e87186d9d37d88d0  0040-hardware-huawei-Include-kernel-in-recovery-image.patch
+494c6a38f1f4439f8fdd92fe8860210878d78c988841093ccb5176fa7fed7caf  0041-hi3660-common-Use-static-system-vendor-images.patch

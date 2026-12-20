@@ -1,0 +1,101 @@
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index bba68d9..57ec912 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -52,7 +52,6 @@ BOARD_KERNEL_IMAGE_NAME := Image.gz
+ BOARD_KERNEL_PAGESIZE := 2048
+ BOARD_KERNEL_CMDLINE := initcall_debug=n page_tracker=on slub_min_objects=16 unmovable_isolate1=2:192M,3:224M,4:256M printktimer=0xfff0a000,0x534,0x538
+ BOARD_KERNEL_CMDLINE += androidboot.init_fatal_reboot_target=recovery
+-BOARD_KERNEL_CMDLINE += androidboot.super_partition=system
+ 
+ # Development-only boot diagnostics. Keep initcall tracing off so ramoops retains
+ # the first-stage init failure instead of verbose driver-probe timing messages.
+@@ -100,48 +99,24 @@ BOARD_RECVENDORIMAGE_PARTITION_SIZE := 16777216
+ BOARD_CACHEIMAGE_PARTITION_SIZE := 134217728
+ 
+ BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
+-BOARD_PRODUCTIMAGE_FILE_SYSTEM_TYPE := ext4
+ BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+-BOARD_SYSTEM_EXTIMAGE_FILE_SYSTEM_TYPE := ext4
+-BOARD_ODMIMAGE_FILE_SYSTEM_TYPE := ext4
+ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
+ 
+-TARGET_COPY_OUT_ODM := odm
+-TARGET_COPY_OUT_PRODUCT := product
+-TARGET_COPY_OUT_SYSTEM_EXT := system_ext
++TARGET_COPY_OUT_ODM := vendor/odm
++TARGET_COPY_OUT_PRODUCT := system/product
++TARGET_COPY_OUT_SYSTEM_EXT := system/system_ext
+ TARGET_COPY_OUT_VENDOR := vendor
+ 
+-# Partitions - dynamic
+-BOARD_SUPER_PARTITION_BLOCK_DEVICES := cust eng_system eng_vendor odm patch preas preavs prets pretvs product system vendor
+-BOARD_SUPER_PARTITION_CUST_DEVICE_SIZE := 201326592
+-BOARD_SUPER_PARTITION_ENG_SYSTEM_DEVICE_SIZE := 12582912
+-BOARD_SUPER_PARTITION_ENG_VENDOR_DEVICE_SIZE := 12582912
+-BOARD_SUPER_PARTITION_ODM_DEVICE_SIZE := 134217728
+-BOARD_SUPER_PARTITION_PATCH_DEVICE_SIZE := 209715200
+-BOARD_SUPER_PARTITION_PREAS_DEVICE_SIZE := 1182793728
+-BOARD_SUPER_PARTITION_PREAVS_DEVICE_SIZE := 33554432
+-BOARD_SUPER_PARTITION_PRETS_DEVICE_SIZE := 25165824
+-BOARD_SUPER_PARTITION_PRETVS_DEVICE_SIZE := 8388608
+-BOARD_SUPER_PARTITION_PRODUCT_DEVICE_SIZE := 763363328
+-BOARD_SUPER_PARTITION_SYSTEM_DEVICE_SIZE := 2894069760
+-BOARD_SUPER_PARTITION_VENDOR_DEVICE_SIZE := 822083584
+-
+-BOARD_SUPER_PARTITION_SIZE := 6299844608
+-BOARD_SUPER_PARTITION_GROUPS := huawei_dynamic_partitions
+-BOARD_HUAWEI_DYNAMIC_PARTITIONS_PARTITION_LIST := odm product system system_ext vendor
+-BOARD_HUAWEI_DYNAMIC_PARTITIONS_SIZE := $(shell expr $(BOARD_SUPER_PARTITION_SIZE) - 4194304)
+-BOARD_SUPER_PARTITION_METADATA_DEVICE := system
++# Static image sizes. Product/system_ext contents are merged into system and
++# ODM contents are merged into vendor by the TARGET_COPY_OUT_* paths above.
++BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2894069760
++BOARD_VENDORIMAGE_PARTITION_SIZE := 822083584
+ 
+ ifneq ($(WITH_GMS),true)
+-BOARD_PRODUCTIMAGE_EXTFS_INODE_COUNT := -1
+-BOARD_PRODUCTIMAGE_PARTITION_RESERVED_SIZE := 1188036608
+ BOARD_SYSTEMIMAGE_EXTFS_INODE_COUNT := -1
+ BOARD_SYSTEMIMAGE_PARTITION_RESERVED_SIZE := 94371840
+-BOARD_SYSTEM_EXTIMAGE_EXTFS_INODE_COUNT := -1
+-BOARD_SYSTEM_EXTIMAGE_PARTITION_RESERVED_SIZE := 94371840
+ endif
+ BOARD_VENDORIMAGE_PARTITION_RESERVED_SIZE := 94371840
+-BOARD_ODMIMAGE_PARTITION_RESERVED_SIZE := 94371840
+ 
+ # Platform
+ TARGET_BOARD_PLATFORM := hi3660
+diff --git a/common.mk b/common.mk
+index 1b4c1ac..4341295 100644
+--- a/common.mk
++++ b/common.mk
+@@ -261,7 +261,9 @@ PRODUCT_PACKAGES += \
+     vendor.lineage.livedisplay-service.hisi
+ 
+ # Partitions
+-PRODUCT_USE_DYNAMIC_PARTITIONS := true
++# Use static system and vendor images. Product and system_ext are placed inside
++# system, while ODM is placed inside vendor; no super partition is generated.
++PRODUCT_USE_DYNAMIC_PARTITIONS := false
+ 
+ # Power
+ PRODUCT_PACKAGES += \
+diff --git a/rootdir/etc/fstab.hi3660 b/rootdir/etc/fstab.hi3660
+index c9fb907..b752ee2 100644
+--- a/rootdir/etc/fstab.hi3660
++++ b/rootdir/etc/fstab.hi3660
+@@ -2,11 +2,8 @@
+ #<src>                                                  <mnt_point>         <type>    <mnt_flags and options>                       <fs_mgr_flags>
+ # The filesystem that contains the filesystem checker binary (typically /system) cannot
+ # specify MF_CHECK, and must come before any filesystems that do specify MF_CHECK
+-system       /system       ext4     ro,barrier=1    wait,logical,first_stage_mount
+-system_ext   /system_ext   ext4     ro,barrier=1    wait,logical,first_stage_mount
+-product      /product      ext4     ro,barrier=1    wait,logical,first_stage_mount
+-vendor       /vendor       ext4     ro,barrier=1    wait,logical,first_stage_mount
+-odm          /odm          ext4     ro,barrier=1    wait,logical,first_stage_mount
++/dev/block/by-name/system  /system  ext4  ro,barrier=1  wait,first_stage_mount
++/dev/block/by-name/vendor  /vendor  ext4  ro,barrier=1  wait,first_stage_mount
+ 
+ /dev/block/by-name/splash2   /splash2   ext4     rw,nosuid,nodev,noatime,data=ordered,context=u:object_r:splashtwo_file:s0 wait,check,nofail
+ /dev/block/by-name/userdata  /data      ext4     rw,nosuid,nodev,noatime,user_xattr,acl,barrier=1,data=ordered,noauto_da_alloc,mblk_io_submit wait,check,latemount,reservedsize=20M

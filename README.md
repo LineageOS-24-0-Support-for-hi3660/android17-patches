@@ -90,11 +90,13 @@ git -C device/huawei/hi3660-common apply "$P/0036-hi3660-common-Enable-telephony
 git -C hardware/hisi apply "$P/0037-hardware-hisi-Guard-failed-and-short-signal-responses.patch"
 git -C device/huawei/hi3660-common apply "$P/0038-hi3660-common-Merge-Balong-modem-config.patch"
 git -C device/huawei/hi3660-common apply "$P/0039-hi3660-common-Enable-Codec2-software-audio.patch"
+git -C hardware/huawei apply "$P/0040-hardware-huawei-Include-kernel-in-recovery-image.patch"
+git -C device/huawei/hi3660-common apply "$P/0041-hi3660-common-Use-static-system-vendor-images.patch"
 ```
 
-`PATCHES.sha256` contains checksums for all 39 patch files. Verify with
+`PATCHES.sha256` contains checksums for all 41 patch files. Verify with
 `sha256sum -c PATCHES.sha256` from this export directory. The next unused patch
-number is 0040.
+number is 0042.
 
 For temporary development-build boot diagnostics and the correct previous-boot
 capture commands, see [BOOT-LOGGING.md](BOOT-LOGGING.md).
