@@ -1,0 +1,37 @@
+diff --git a/common.mk b/common.mk
+index 8db3bdd8124b6b73d43628e24392bc35e4782a5f..1b4c1ac8bb891db577896797a0345def98e24ebd 100644
+--- a/common.mk
++++ b/common.mk
+@@ -38,6 +38,7 @@ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
+     frameworks/native/data/etc/android.hardware.sensor.proximity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.proximity.xml \
+     frameworks/native/data/etc/android.hardware.sensor.stepcounter.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.stepcounter.xml \
++    frameworks/native/data/etc/android.hardware.telephony.gsm.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.gsm.xml \
+     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
+     frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
+     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+@@ -287,6 +288,11 @@ PRODUCT_PACKAGES += \
+     android.hardware.radio@1.2.vendor \
+     android.hardware.radio.deprecated@1.0.vendor
+ 
++# Serve the framework's minimum accepted IRadio (1.4) on top of Huawei's
++# IRadio@1.0/1.1; RILJ only looks up IRadio 1.4 and newer.
++PRODUCT_PACKAGES += \
++    android.hardware.radio@1.4-service.legacy
++
+ PRODUCT_PACKAGES += \
+     libril \
+     librilutils
+diff --git a/hidl/manifest.xml b/hidl/manifest.xml
+index 87e2bd5c50d52385272254d6281a8260dbc40006..a955812a44e272249bb24549fb2ac8bfe2c8d234 100644
+--- a/hidl/manifest.xml
++++ b/hidl/manifest.xml
+@@ -138,7 +138,7 @@
+     <hal format="hidl">
+         <name>android.hardware.radio</name>
+         <transport>hwbinder</transport>
+-        <version>1.1</version>
++        <version>1.4</version>
+         <interface>
+             <name>IRadio</name>
+             <instance>slot1</instance>

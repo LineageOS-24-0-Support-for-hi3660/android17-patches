@@ -1,0 +1,72 @@
+diff --git a/common.mk b/common.mk
+index 557f8f09e7f6b1e4619b07ee9b68c1f4ac92748c..4a802f0447ce4502efb51fe184bc130db3ba4159 100644
+--- a/common.mk
++++ b/common.mk
+@@ -54,9 +54,10 @@ PRODUCT_COPY_FILES += \
+ $(call soong_config_set,android_hardware_audio,run_64bit,true)
+ $(call soong_config_set,huaweiAudioVars,emui_version,9)
+ 
++# Use a framework-supported HIDL bridge over the legacy C audio HAL.
+ PRODUCT_PACKAGES += \
+-    android.hardware.audio@4.0-impl \
+-    android.hardware.audio.effect@4.0-impl \
++    android.hardware.audio@6.0-impl \
++    android.hardware.audio.effect@6.0-impl \
+     android.hardware.audio.service \
+     android.hardware.bluetooth.audio-impl
+ 
+diff --git a/hidl/compatibility_matrix.3.xml b/hidl/compatibility_matrix.3.xml
+index ba5af6dc4b09da6f0abd3255bb1470993df0eb75..14196dd8d82476e476ad0740332f8cb599c1d540 100644
+--- a/hidl/compatibility_matrix.3.xml
++++ b/hidl/compatibility_matrix.3.xml
+@@ -2,15 +2,16 @@
+     Copyright (C) 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+ 
+-    Retain the required FCM 3 HAL contracts for hi3660. Newer platform matrices
+-    supply the remaining HALs; blob-only interfaces use the device extension.
++    Retain hi3660's required legacy HAL contracts at FCM 3. Audio uses a
++    framework-supported HIDL bridge over the legacy C HAL. Newer platform
++    matrices supply the remaining HALs; blob-only interfaces use the extension.
+     The vibrator HIDL definition is retained for ABI compatibility, not as a
+     required runtime service. Framework vibration uses AIDL.
+ -->
+ <compatibility-matrix version="1.0" type="framework" level="3">
+     <hal format="hidl" optional="false">
+         <name>android.hardware.audio</name>
+-        <version>4.0</version>
++        <version>6.0</version>
+         <interface>
+             <name>IDevicesFactory</name>
+             <instance>default</instance>
+@@ -18,7 +19,7 @@
+     </hal>
+     <hal format="hidl" optional="false">
+         <name>android.hardware.audio.effect</name>
+-        <version>4.0</version>
++        <version>6.0</version>
+         <interface>
+             <name>IEffectsFactory</name>
+             <instance>default</instance>
+diff --git a/hidl/manifest.xml b/hidl/manifest.xml
+index d62007c9f2f07910fc08b8510b89bc72d82c648a..87e2bd5c50d52385272254d6281a8260dbc40006 100644
+--- a/hidl/manifest.xml
++++ b/hidl/manifest.xml
+@@ -2,7 +2,7 @@
+     <hal format="hidl">
+         <name>android.hardware.audio</name>
+         <transport>hwbinder</transport>
+-        <version>4.0</version>
++        <version>6.0</version>
+         <interface>
+             <name>IDevicesFactory</name>
+             <instance>default</instance>
+@@ -11,7 +11,7 @@
+     <hal format="hidl">
+         <name>android.hardware.audio.effect</name>
+         <transport>hwbinder</transport>
+-        <version>4.0</version>
++        <version>6.0</version>
+         <interface>
+             <name>IEffectsFactory</name>
+             <instance>default</instance>

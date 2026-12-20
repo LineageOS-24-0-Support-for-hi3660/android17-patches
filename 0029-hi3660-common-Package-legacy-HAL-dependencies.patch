@@ -1,0 +1,42 @@
+diff --git a/common.mk b/common.mk
+index 124c50ccde4883cd15c1535f4f7611c50896ce25..e6a5f67b5188c14c8be175e1960bb9d2e61f47b3 100644
+--- a/common.mk
++++ b/common.mk
+@@ -68,6 +68,7 @@ PRODUCT_PACKAGES += \
+     audio.usb.default
+ 
+ PRODUCT_PACKAGES += \
++    libexpat.vendor \
+     libtinycompress
+ 
+ PRODUCT_PACKAGES += \
+@@ -113,6 +114,7 @@ PRODUCT_PACKAGES += \
+     vendor.huawei.hardware.hwfactoryinterface@1.1.vendor
+ 
+ PRODUCT_PACKAGES += \
++    libmemtrack.vendor \
+     libstdc++_vendor \
+     libstdc++_vendor_symlink \
+     libstdc++_vendor_symlink64 \
+@@ -136,6 +138,9 @@ PRODUCT_COPY_FILES += \
+ endif
+ 
+ # Display
++# Huawei's gralloc uses the handle-based /dev/ion ABI.
++$(call soong_config_set_bool,libion,legacy_impl,true)
++
+ PRODUCT_PACKAGES += \
+     android.hardware.graphics.allocator@2.0-service \
+     android.hardware.graphics.allocator@2.0-impl \
+@@ -147,8 +152,10 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PACKAGES += \
+     android.hardware.memtrack-service.hisi
+ 
+-# Mali loads its callstack dependency inside the SP-HAL namespace.
++# Proprietary graphics libraries need both architectures of these vendor dependencies.
+ PRODUCT_PACKAGES += \
++    libhardware_legacy.vendor \
++    libion.vendor \
+     libutilscallstack.vendor
+ 
+ # DRM

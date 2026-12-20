@@ -1,0 +1,14 @@
+diff --git a/common.mk b/common.mk
+index e6a5f67b5188c14c8be175e1960bb9d2e61f47b3..8db3bdd8124b6b73d43628e24392bc35e4782a5f 100644
+--- a/common.mk
++++ b/common.mk
+@@ -138,6 +138,9 @@ PRODUCT_COPY_FILES += \
+ endif
+ 
+ # Display
++# Keep libui's fallback to the device's passthrough mapper 2.0 on Android 17.
++$(call soong_config_set_bool,libui,legacy_gralloc,true)
++
+ # Huawei's gralloc uses the handle-based /dev/ion ABI.
+ $(call soong_config_set_bool,libion,legacy_impl,true)
+ 

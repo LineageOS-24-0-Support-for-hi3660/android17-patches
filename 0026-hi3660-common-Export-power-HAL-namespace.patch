@@ -1,0 +1,12 @@
+diff --git a/common.mk b/common.mk
+index 4c43cdc88581aeff38521aa00ff2897dff694a1f..124c50ccde4883cd15c1535f4f7611c50896ce25 100644
+--- a/common.mk
++++ b/common.mk
+@@ -290,6 +290,7 @@ PRODUCT_SOONG_NAMESPACES += \
+     $(LOCAL_PATH) \
+     hardware/google/interfaces \
+     hardware/google/pixel \
++    hardware/google/pixel/power-libperfmgr \
+     hardware/hisi \
+     hardware/huawei \
+     hardware/lineage/interfaces/power-libperfmgr

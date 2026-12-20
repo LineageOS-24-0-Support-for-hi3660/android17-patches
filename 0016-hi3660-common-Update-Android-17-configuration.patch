@@ -1,0 +1,843 @@
+diff --git a/Android.bp b/Android.bp
+index 9515b25732000716036b754fa6b2a23444c3d9a3..d5b3de1ca41a4a63dd51f7bf40ab9c7a47c0cd08 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,2 +1,42 @@
+ soong_namespace {
+ }
++
++package {
++    default_applicable_licenses: ["Android-Apache-2.0"],
++}
++
++// Preserve the blobs' libstdc++.so dependency without adding a duplicate
++// libstdc++.so provider to the vendor linker configuration.
++install_symlink {
++    name: "libstdc++_vendor_symlink",
++    vendor: true,
++    installed_location: "lib/libstdc++.so",
++    symlink_target: "libstdc++_vendor.so",
++    required: ["libstdc++_vendor"],
++}
++
++install_symlink {
++    name: "libstdc++_vendor_symlink64",
++    vendor: true,
++    installed_location: "lib64/libstdc++.so",
++    symlink_target: "libstdc++_vendor.so",
++    required: ["libstdc++_vendor"],
++}
++
++// Keep the shipped FCM level and its 4.9 kernel requirements device-scoped.
++kernel_config {
++    name: "kernel_config_hi3660_4.9",
++    srcs: [
++        "hidl/kernel/android-4.9/android-base.config",
++        "hidl/kernel/android-4.9/android-base-arm.config",
++        "hidl/kernel/android-4.9/android-base-arm64.config",
++    ],
++    meta: "hidl/kernel/android-4.9/android-base-conditional.xml",
++}
++
++vintf_compatibility_matrix {
++    name: "framework_compatibility_matrix.hi3660.xml",
++    stem: "compatibility_matrix.3.xml",
++    srcs: ["hidl/compatibility_matrix.3.xml"],
++    kernel_configs: ["kernel_config_hi3660_4.9"],
++}
+diff --git a/Android.mk b/Android.mk
+index ac4a2e3139a0dda55672f75bf3c5f5eba0c2a48e..9052e48b037259a55bdc8d550190c8596cd84ec0 100644
+--- a/Android.mk
++++ b/Android.mk
+@@ -37,16 +37,53 @@ $(EGL_64_SYMLINKS): $(LOCAL_INSTALLED_MODULE)
+ 
+ ALL_DEFAULT_INSTALLED_MODULES += $(EGL_32_SYMLINKS) $(EGL_64_SYMLINKS)
+ 
++# Preserve the .bin build outputs; image packaging still depends on them.
+ NATIVE_PACKAGES_FIXUP := $(TARGET_OUT_VENDOR)/etc/native_packages.xml
+ $(NATIVE_PACKAGES_FIXUP): $(TARGET_OUT_VENDOR)/etc/native_packages.bin
+-	@echo "Move vendor native_packages.bin to native_packages.xml"
+-	$(hide) mv $(TARGET_OUT_VENDOR)/etc/native_packages.bin $@
++	@echo "Copy vendor native_packages.bin to native_packages.xml"
++	$(hide) cp $< $@
+ 
+ SYSTEM_NATIVE_PACKAGES_FIXUP := $(PRODUCT_OUT)/system/etc/native_packages.xml
+ $(SYSTEM_NATIVE_PACKAGES_FIXUP): $(PRODUCT_OUT)/system/etc/native_packages.bin
+-	@echo "Move system native_packages.bin to native_packages.xml"
+-	$(hide) mv $(PRODUCT_OUT)/system/etc/native_packages.bin $@
++	@echo "Copy system native_packages.bin to native_packages.xml"
++	$(hide) cp $< $@
+ 
+ ALL_DEFAULT_INSTALLED_MODULES += $(NATIVE_PACKAGES_FIXUP) $(SYSTEM_NATIVE_PACKAGES_FIXUP)
+ 
++ifeq ($(AB_OTA_UPDATER),false)
++
++# Android 17 no longer installs these non-A/B vendor files automatically.
++# Use separate inputs so vendor image generation cannot depend on target-files.
++HUAWEI_RECOVERY_INSTALL_DIR := $(call intermediates-dir-for,PACKAGING,huawei_recovery_install)
++HUAWEI_RECOVERY_INSTALL_IMAGE := $(TARGET_OUT_VENDOR)/etc/recovery.img
++HUAWEI_RECOVERY_INSTALL_SCRIPT := $(TARGET_OUT_VENDOR)/bin/install-recovery.sh
++
++$(HUAWEI_RECOVERY_INSTALL_IMAGE): PRIVATE_RECOVERY_INSTALL_DIR := $(HUAWEI_RECOVERY_INSTALL_DIR)
++$(HUAWEI_RECOVERY_INSTALL_IMAGE): .KATI_IMPLICIT_OUTPUTS := $(HUAWEI_RECOVERY_INSTALL_SCRIPT)
++$(HUAWEI_RECOVERY_INSTALL_IMAGE): \
++    $(PRODUCT_OUT)/boot.img \
++    $(PRODUCT_OUT)/recovery.img \
++    $(PRODUCT_OUT)/misc_info.txt \
++    $(TARGET_RECOVERY_FSTAB) \
++    $(MAKE_RECOVERY_PATCH)
++	@echo "Generate Huawei recovery install files"
++	$(hide) mkdir -p $(PRIVATE_RECOVERY_INSTALL_DIR)/META \
++	    $(PRIVATE_RECOVERY_INSTALL_DIR)/BOOTABLE_IMAGES \
++	    $(PRIVATE_RECOVERY_INSTALL_DIR)/RECOVERY/RAMDISK/system/etc \
++	    $(PRIVATE_RECOVERY_INSTALL_DIR)/VENDOR/etc \
++	    $(PRIVATE_RECOVERY_INSTALL_DIR)/VENDOR/bin \
++	    $(dir $@) $(TARGET_OUT_VENDOR)/bin
++	$(hide) cp $(PRODUCT_OUT)/misc_info.txt $(PRIVATE_RECOVERY_INSTALL_DIR)/META/misc_info.txt
++	$(hide) cp $(PRODUCT_OUT)/boot.img $(PRIVATE_RECOVERY_INSTALL_DIR)/BOOTABLE_IMAGES/boot.img
++	$(hide) cp $(PRODUCT_OUT)/recovery.img $(PRIVATE_RECOVERY_INSTALL_DIR)/BOOTABLE_IMAGES/recovery.img
++	$(hide) cp $(TARGET_RECOVERY_FSTAB) $(PRIVATE_RECOVERY_INSTALL_DIR)/RECOVERY/RAMDISK/system/etc/recovery.fstab
++	$(hide) $(MAKE_RECOVERY_PATCH) -p $(HOST_OUT) $(PRIVATE_RECOVERY_INSTALL_DIR) $(PRIVATE_RECOVERY_INSTALL_DIR)
++	$(hide) cp $(PRIVATE_RECOVERY_INSTALL_DIR)/VENDOR/etc/recovery.img $@
++	$(hide) cp $(PRIVATE_RECOVERY_INSTALL_DIR)/VENDOR/bin/install-recovery.sh $(TARGET_OUT_VENDOR)/bin/install-recovery.sh
++	$(hide) chmod 0755 $(TARGET_OUT_VENDOR)/bin/install-recovery.sh
++
++ALL_DEFAULT_INSTALLED_MODULES += $(HUAWEI_RECOVERY_INSTALL_IMAGE) $(HUAWEI_RECOVERY_INSTALL_SCRIPT)
++
++endif
++
+ endif
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index aef7d22c3d67986f4509cf10a5ef18cfd226ae43..34360b249810d53dec5079286e769497ccee49a0 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -38,6 +38,7 @@ BOARD_USES_LIBBT_WRAPPER := true
+ TARGET_USERIMAGES_USE_EXT4 := true
+ 
+ # HIDL
++DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += $(COMMON_PATH)/hidl/framework_compatibility_matrix.xml
+ DEVICE_MATRIX_FILE += $(COMMON_PATH)/hidl/compatibility_matrix.xml
+ DEVICE_MANIFEST_FILE += $(COMMON_PATH)/hidl/manifest.xml
+ 
+@@ -73,13 +74,14 @@ TARGET_KERNEL_SOURCE := kernel/huawei/hi3660
+ TARGET_KERNEL_CONFIG := hisi3660_defconfig
+ TARGET_KERNEL_CLANG_VERSION := r416183b
+ TARGET_KERNEL_CLANG_PATH := $(abspath .)/prebuilts/clang/kernel/$(HOST_PREBUILT_TAG)/clang-$(TARGET_KERNEL_CLANG_VERSION)
+-TARGET_KERNEL_LLVM_BINUTILS := false
+-TARGET_KERNEL_ADDITIONAL_FLAGS := \
+-    HOSTCFLAGS="-fuse-ld=lld -Wno-unused-command-line-argument"
+ 
+ # Metadata
+ BOARD_USES_METADATA_PARTITION := true
+ 
++# OTA
++# Huawei's single-slot layout uses recovery-based updates.
++AB_OTA_UPDATER := false
++
+ # Partitions
+ BOARD_FLASH_BLOCK_SIZE := 131072
+ BOARD_BOOTIMAGE_PARTITION_SIZE := 25165824
+@@ -138,14 +140,18 @@ TARGET_BOARD_PLATFORM := hi3660
+ TARGET_VENDOR_PROP += $(COMMON_PATH)/vendor.prop
+ 
+ # Recovery
++BOARD_USES_FULL_RECOVERY_IMAGE := true
+ TARGET_RECOVERY_FSTAB := $(COMMON_PATH)/rootdir/etc/fstab.hi3660
+-TARGET_RECOVERY_PIXEL_FORMAT := "BGRA_8888"
++TARGET_RECOVERY_PIXEL_FORMAT := BGRA_8888
+ 
+ # RIL
+-BOARD_PROVIDES_LIBRIL := true
+ BOARD_USES_LIBRIL_WRAPPER := true
+ ENABLE_VENDOR_RIL_SERVICE := true
+ 
++# base_vendor.mk requests the reference RIL excluded in common.mk. Extend the
++# allow-list here, after product expansion initializes it.
++PRODUCT_ENFORCE_PACKAGES_EXIST_ALLOW_LIST += libreference-ril
++
+ # Releasetools
+ TARGET_RELEASETOOLS_EXTENSIONS := hardware/huawei/releasetools
+ 
+@@ -165,10 +171,6 @@ VENDOR_SECURITY_PATCH := 2021-05-01
+ include device/hisi/sepolicy/SEPolicy.mk
+ BOARD_VENDOR_SEPOLICY_DIRS += $(COMMON_PATH)/sepolicy/vendor
+ 
+-# Treble
+-PRODUCT_FULL_TREBLE_OVERRIDE := true
+-PRODUCT_USE_VNDK_OVERRIDE := true
+-
+ # Wifi
+ BOARD_HOSTAPD_DRIVER := NL80211
+ BOARD_HOSTAPD_PRIVATE_LIB := lib_driver_cmd_bcmdhd
+diff --git a/common.mk b/common.mk
+index 31f4be270df8b9b8a2e22b6b956710523b341593..557f8f09e7f6b1e4619b07ee9b68c1f4ac92748c 100644
+--- a/common.mk
++++ b/common.mk
+@@ -112,7 +112,9 @@ PRODUCT_PACKAGES += \
+     vendor.huawei.hardware.hwfactoryinterface@1.1.vendor
+ 
+ PRODUCT_PACKAGES += \
+-    libstdc++.vendor \
++    libstdc++_vendor \
++    libstdc++_vendor_symlink \
++    libstdc++_vendor_symlink64 \
+     libui_shim.vendor
+ 
+ # Charger
+@@ -142,8 +144,7 @@ PRODUCT_PACKAGES += \
+     android.hardware.graphics.composer@2.2-service
+ 
+ PRODUCT_PACKAGES += \
+-    android.hardware.memtrack@1.0-service \
+-    android.hardware.memtrack@1.0-impl
++    android.hardware.memtrack-service.hisi
+ 
+ # DRM
+ PRODUCT_PACKAGES += \
+@@ -199,7 +200,8 @@ PRODUCT_PACKAGES += \
+     android.hardware.health-service.hisi-recovery
+ 
+ # HIDL
+-PRODUCT_ENFORCE_VINTF_MANIFEST_OVERRIDE := true
++PRODUCT_PACKAGES += \
++    framework_compatibility_matrix.hi3660.xml
+ 
+ # Hisi
+ PRODUCT_PACKAGES += \
+@@ -240,14 +242,14 @@ PRODUCT_PACKAGES += \
+ 
+ # Livedisplay
+ PRODUCT_PACKAGES += \
+-    vendor.lineage.livedisplay@2.1-service.hisi
++    vendor.lineage.livedisplay-service.hisi
+ 
+ # Partitions
+ PRODUCT_USE_DYNAMIC_PARTITIONS := true
+ 
+ # Power
+ PRODUCT_PACKAGES += \
+-    android.hardware.power-service.pixel-libperfmgr
++    android.hardware.power-service.lineage-libperfmgr
+ 
+ PRODUCT_PACKAGES += \
+     vendor.huawei.hardware.perfgenius@2.0.vendor
+@@ -260,6 +262,12 @@ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json
+ 
+ # Radio
++# Huawei supplies rild and libril; retain hardware/ril's headers and utilities.
++PRODUCT_SOURCE_ROOT_DIRS += \
++    -hardware/ril/libril/ \
++    -hardware/ril/reference-ril/ \
++    -hardware/ril/rild/
++
+ PRODUCT_PACKAGES += \
+     android.hardware.radio@1.2.vendor \
+     android.hardware.radio.deprecated@1.0.vendor
+@@ -278,7 +286,8 @@ PRODUCT_SOONG_NAMESPACES += \
+     hardware/google/interfaces \
+     hardware/google/pixel \
+     hardware/hisi \
+-    hardware/huawei
++    hardware/huawei \
++    hardware/lineage/interfaces/power-libperfmgr
+ 
+ # Ueventd
+ PRODUCT_PACKAGES += \
+@@ -307,14 +316,10 @@ PRODUCT_PACKAGES += \
+     vendor.huawei.hardware.libteec@2.0 \
+     vendor.huawei.hardware.libteec@2.0.vendor
+ 
+-# Trust HAL
+-PRODUCT_PACKAGES += \
+-    vendor.lineage.trust@1.0-service
+-
+ # Vibrator
+ PRODUCT_PACKAGES += \
+-    android.hardware.vibrator@1.0-impl \
+-    android.hardware.vibrator@1.0-service
++    android.hardware.vibrator-service.legacy \
++    vibrator.default
+ 
+ PRODUCT_PACKAGES += \
+     vendor.huawei.hardware.hwvibrator@1.0.vendor
+@@ -327,7 +332,7 @@ PRODUCT_PACKAGES += \
+ 
+ # WiFi
+ PRODUCT_PACKAGES += \
+-    android.hardware.wifi@1.0-service \
++    android.hardware.wifi-service \
+     hostapd \
+     wpa_supplicant \
+     wpa_supplicant.conf
+diff --git a/extract-files.sh b/extract-files.sh
+index 0b1aafedd119ee7bc577c9cc97086400ce6b42b3..4e5dab13846c1b7e9ce931405cf822231dae47ea 100755
+--- a/extract-files.sh
++++ b/extract-files.sh
+@@ -65,10 +65,22 @@ function blob_fixup() {
+             ;;
+         vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc)
+             sed -i 's|vendor/preavs|vendor|g' "${2}"
++            local interface
++            for interface in ICryptoFactory IDrmFactory; do
++                if ! grep -Fq "interface android.hardware.drm@1.0::${interface} widevine" "${2}"; then
++                    sed -i "/interface android\.hardware\.drm@1\.1::${interface} widevine/i\\    interface android.hardware.drm@1.0::${interface} widevine" "${2}"
++                fi
++            done
+             ;;
+         vendor/etc/init/android.hardware.secure_element@1.0-service.hisi.rc)
+             sed -i 's|android.hardware.secure_element@1.0-service|android.hardware.secure_element@1.0-service.hisi|g' "${2}"
+             ;;
++        vendor/etc/init/aptouch_daemon.rc)
++            # /dev/dsm is system:system; no custom DSM AID is needed.
++            sed -i -E \
++                -e '/^[[:space:]]*group[[:space:]]/s/[[:space:]]+dsm([[:space:]]|$)/\1/g' \
++                -e '${/^$/d;}' "${2}"
++            ;;
+         vendor/etc/init/rild.rc)
+             sed -i '1i on property:sys.rilprops_ready=1\n    start vendor.ril-daemon\n' "${2}"
+             echo "    disabled" >> "${2}"
+diff --git a/hidl/compatibility_matrix.3.xml b/hidl/compatibility_matrix.3.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba5af6dc4b09da6f0abd3255bb1470993df0eb75
+--- /dev/null
++++ b/hidl/compatibility_matrix.3.xml
+@@ -0,0 +1,83 @@
++<!--
++    Copyright (C) 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++
++    Retain the required FCM 3 HAL contracts for hi3660. Newer platform matrices
++    supply the remaining HALs; blob-only interfaces use the device extension.
++    The vibrator HIDL definition is retained for ABI compatibility, not as a
++    required runtime service. Framework vibration uses AIDL.
++-->
++<compatibility-matrix version="1.0" type="framework" level="3">
++    <hal format="hidl" optional="false">
++        <name>android.hardware.audio</name>
++        <version>4.0</version>
++        <interface>
++            <name>IDevicesFactory</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.audio.effect</name>
++        <version>4.0</version>
++        <interface>
++            <name>IEffectsFactory</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.drm</name>
++        <version>1.1</version>
++        <interface>
++            <name>ICryptoFactory</name>
++            <regex-instance>.*</regex-instance>
++        </interface>
++        <interface>
++            <name>IDrmFactory</name>
++            <regex-instance>.*</regex-instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.gatekeeper</name>
++        <version>1.0</version>
++        <interface>
++            <name>IGatekeeper</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.graphics.composer</name>
++        <version>2.1-2</version>
++        <interface>
++            <name>IComposer</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.graphics.mapper</name>
++        <version>2.0-1</version>
++        <interface>
++            <name>IMapper</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="false">
++        <name>android.hardware.media.omx</name>
++        <version>1.0</version>
++        <interface>
++            <name>IOmx</name>
++            <instance>default</instance>
++        </interface>
++        <interface>
++            <name>IOmxStore</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>android.hardware.vibrator</name>
++        <version>1.0</version>
++        <interface>
++            <name>IVibrator</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++</compatibility-matrix>
+diff --git a/hidl/framework_compatibility_matrix.xml b/hidl/framework_compatibility_matrix.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..879795a6993cd33cbdc428300c4204c5f77443ff
+--- /dev/null
++++ b/hidl/framework_compatibility_matrix.xml
+@@ -0,0 +1,166 @@
++<!--
++    Copyright (C) 2026 The LineageOS Project
++    SPDX-License-Identifier: Apache-2.0
++
++    Accept the device's blob-only legacy interfaces without requiring new HAL
++    services. Keep their exact versions and instance names from the manifest.
++-->
++<compatibility-matrix version="1.0" type="framework">
++    <hal format="hidl" optional="true">
++        <name>android.hardware.configstore</name>
++        <version>1.1</version>
++        <interface>
++            <name>ISurfaceFlingerConfigs</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.biometrics.fingerprint</name>
++        <version>2.1</version>
++        <interface>
++            <name>IExtBiometricsFingerprint</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.camera.camResource</name>
++        <version>1.3</version>
++        <interface>
++            <name>IHwCameraResourceService</name>
++            <instance>huawei.cameraresource.service</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.camera.cfgsvr</name>
++        <version>1.1</version>
++        <interface>
++            <name>IHwCamCfgSvr</name>
++            <instance>huawei.camera.cfgsvr</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.fm</name>
++        <version>1.0</version>
++        <interface>
++            <name>IFmControl</name>
++            <instance>fm</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.gnss</name>
++        <version>1.2</version>
++        <interface>
++            <name>IHWGnss</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.graphics.displayeffect</name>
++        <version>1.0</version>
++        <interface>
++            <name>IEffect</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.graphics.mediacomm</name>
++        <version>2.0</version>
++        <interface>
++            <name>IMediaComm</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.hisiradio</name>
++        <version>1.1</version>
++        <interface>
++            <name>IHisiRadio</name>
++            <instance>slot1</instance>
++            <instance>slot2</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.hisupl</name>
++        <version>1.0</version>
++        <interface>
++            <name>ISuplclienttoserverInterface</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.hwdisplay</name>
++        <version>1.0</version>
++        <interface>
++            <name>IDisplay</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.hwdisplay.displayengine</name>
++        <version>1.2</version>
++        <interface>
++            <name>IDisplayEngineWrapper</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.hwfactoryinterface</name>
++        <version>1.1</version>
++        <interface>
++            <name>IHwFactoryInterface</name>
++            <instance>hwfactoryinterface_hal</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.libteec</name>
++        <version>2.0</version>
++        <interface>
++            <name>ILibteecGlobal</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.radio</name>
++        <version>2.0</version>
++        <interface>
++            <name>IRadio</name>
++            <instance>slot1</instance>
++            <instance>slot2</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.radio.chr</name>
++        <version>1.0</version>
++        <interface>
++            <name>IRadioChr</name>
++            <instance>slot1</instance>
++            <instance>slot2</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.radio.deprecated</name>
++        <version>1.0</version>
++        <interface>
++            <name>IOemHook</name>
++            <instance>slot1</instance>
++            <instance>slot2</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.huawei.hardware.radio.ims</name>
++        <version>1.0</version>
++        <interface>
++            <name>IRadioIms</name>
++            <instance>rildi</instance>
++            <instance>rildi2</instance>
++        </interface>
++    </hal>
++    <hal format="hidl" optional="true">
++        <name>vendor.nxp.nxpnfc</name>
++        <version>1.0</version>
++        <interface>
++            <name>INxpNfc</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++</compatibility-matrix>
+diff --git a/hidl/kernel/android-4.9/android-base-arm.config b/hidl/kernel/android-4.9/android-base-arm.config
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6c13b79b2c46cc98965827fb547efedd034826c
+--- /dev/null
++++ b/hidl/kernel/android-4.9/android-base-arm.config
+@@ -0,0 +1 @@
++# CONFIG_OABI_COMPAT is not set
+diff --git a/hidl/kernel/android-4.9/android-base-arm64.config b/hidl/kernel/android-4.9/android-base-arm64.config
+new file mode 100644
+index 0000000000000000000000000000000000000000..43f23d6b5391b1c875715b888029dd0756e8e81d
+--- /dev/null
++++ b/hidl/kernel/android-4.9/android-base-arm64.config
+@@ -0,0 +1,5 @@
++#  KEEP ALPHABETICALLY SORTED
++CONFIG_ARMV8_DEPRECATED=y
++CONFIG_CP15_BARRIER_EMULATION=y
++CONFIG_SETEND_EMULATION=y
++CONFIG_SWP_EMULATION=y
+diff --git a/hidl/kernel/android-4.9/android-base-conditional.xml b/hidl/kernel/android-4.9/android-base-conditional.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5334a22880175c390179f22cbacd42920b4a9e6f
+--- /dev/null
++++ b/hidl/kernel/android-4.9/android-base-conditional.xml
+@@ -0,0 +1,31 @@
++<kernel minlts="4.9.84" />
++
++<!-- CONFIG_NETFILTER_XT_MATCH_QTAGUID || (CONFIG_NETFILTER_XT_MATCH_OWNER && BPF) -->
++<group>
++	<conditions>
++		<config>
++			<key>CONFIG_NETFILTER_XT_MATCH_QTAGUID</key>
++			<value type="bool">n</value>
++		</config>
++	</conditions>
++	<config>
++		<key>CONFIG_NETFILTER_XT_MATCH_OWNER</key>
++		<value type="bool">y</value>
++	</config>
++	<config>
++		<key>CONFIG_NET_CLS_BPF</key>
++		<value type="bool">y</value>
++	</config>
++</group>
++<group>
++	<conditions>
++		<config>
++			<key>CONFIG_NETFILTER_XT_MATCH_OWNER</key>
++			<value type="bool">n</value>
++		</config>
++	</conditions>
++	<config>
++		<key>CONFIG_NETFILTER_XT_MATCH_QTAGUID</key>
++		<value type="bool">y</value>
++	</config>
++</group>
+diff --git a/hidl/kernel/android-4.9/android-base.config b/hidl/kernel/android-4.9/android-base.config
+new file mode 100644
+index 0000000000000000000000000000000000000000..4430285f86c9c5edfaf7190f51b31dc00dd7c911
+--- /dev/null
++++ b/hidl/kernel/android-4.9/android-base.config
+@@ -0,0 +1,186 @@
++#  KEEP ALPHABETICALLY SORTED
++# CONFIG_DEVKMEM is not set
++# CONFIG_DEVMEM is not set
++# CONFIG_FHANDLE is not set
++# CONFIG_NFSD is not set
++# CONFIG_NFS_FS is not set
++# CONFIG_SYSVIPC is not set
++# CONFIG_USELIB is not set
++CONFIG_ADVISE_SYSCALLS=y
++CONFIG_AIO=y
++CONFIG_ANDROID=y
++CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"
++CONFIG_ANDROID_BINDER_IPC=y
++CONFIG_ASHMEM=y
++CONFIG_AUDIT=y
++CONFIG_BLK_DEV_INITRD=y
++CONFIG_BLOCK=y
++CONFIG_BPF_SYSCALL=y
++CONFIG_CGROUPS=y
++CONFIG_CGROUP_BPF=y
++CONFIG_CGROUP_CPUACCT=y
++CONFIG_CGROUP_FREEZER=y
++CONFIG_CGROUP_SCHED=y
++CONFIG_CRYPTO_AES=y
++CONFIG_CRYPTO_CBC=y
++CONFIG_CRYPTO_ECB=y
++CONFIG_CRYPTO_GCM=y
++CONFIG_CRYPTO_HMAC=y
++CONFIG_CRYPTO_MD5=y
++CONFIG_CRYPTO_NULL=y
++CONFIG_CRYPTO_SHA1=y
++CONFIG_CRYPTO_SHA256=y
++CONFIG_CRYPTO_SHA512=y
++CONFIG_DEFAULT_SECURITY_SELINUX=y
++CONFIG_EMBEDDED=y
++CONFIG_EPOLL=y
++CONFIG_EVENTFD=y
++CONFIG_FUTEX=y
++CONFIG_HARDENED_USERCOPY=y
++CONFIG_HIGH_RES_TIMERS=y
++CONFIG_IKCONFIG=y
++CONFIG_IKCONFIG_PROC=y
++CONFIG_INET6_ESP=y
++CONFIG_INET6_IPCOMP=y
++CONFIG_INET6_XFRM_MODE_TRANSPORT=y
++CONFIG_INET6_XFRM_MODE_TUNNEL=y
++CONFIG_INET=y
++CONFIG_INET_DIAG_DESTROY=y
++CONFIG_INET_ESP=y
++CONFIG_INET_XFRM_MODE_TRANSPORT=y
++CONFIG_INET_XFRM_MODE_TUNNEL=y
++CONFIG_IP6_NF_FILTER=y
++CONFIG_IP6_NF_IPTABLES=y
++CONFIG_IP6_NF_MANGLE=y
++CONFIG_IP6_NF_MATCH_RPFILTER=y
++CONFIG_IP6_NF_RAW=y
++CONFIG_IP6_NF_TARGET_REJECT=y
++CONFIG_IPV6=y
++CONFIG_IPV6_MIP6=y
++CONFIG_IPV6_MULTIPLE_TABLES=y
++CONFIG_IPV6_OPTIMISTIC_DAD=y
++CONFIG_IPV6_ROUTER_PREF=y
++CONFIG_IPV6_ROUTE_INFO=y
++CONFIG_IPV6_VTI=y
++CONFIG_IP_ADVANCED_ROUTER=y
++CONFIG_IP_MULTICAST=y
++CONFIG_IP_MULTIPLE_TABLES=y
++CONFIG_IP_NF_ARPFILTER=y
++CONFIG_IP_NF_ARPTABLES=y
++CONFIG_IP_NF_ARP_MANGLE=y
++CONFIG_IP_NF_FILTER=y
++CONFIG_IP_NF_IPTABLES=y
++CONFIG_IP_NF_MANGLE=y
++CONFIG_IP_NF_MATCH_ECN=y
++CONFIG_IP_NF_MATCH_TTL=y
++CONFIG_IP_NF_NAT=y
++CONFIG_IP_NF_RAW=y
++CONFIG_IP_NF_SECURITY=y
++CONFIG_IP_NF_TARGET_MASQUERADE=y
++CONFIG_IP_NF_TARGET_NETMAP=y
++CONFIG_IP_NF_TARGET_REDIRECT=y
++CONFIG_IP_NF_TARGET_REJECT=y
++CONFIG_MAGIC_SYSRQ=y
++CONFIG_MODULES=y
++CONFIG_MODULE_UNLOAD=y
++CONFIG_MODVERSIONS=y
++CONFIG_NET=y
++CONFIG_NETDEVICES=y
++CONFIG_NETFILTER=y
++CONFIG_NETFILTER_XT_MATCH_BPF=y
++CONFIG_NETFILTER_XT_MATCH_COMMENT=y
++CONFIG_NETFILTER_XT_MATCH_CONNLIMIT=y
++CONFIG_NETFILTER_XT_MATCH_CONNMARK=y
++CONFIG_NETFILTER_XT_MATCH_CONNTRACK=y
++CONFIG_NETFILTER_XT_MATCH_HASHLIMIT=y
++CONFIG_NETFILTER_XT_MATCH_HELPER=y
++CONFIG_NETFILTER_XT_MATCH_IPRANGE=y
++CONFIG_NETFILTER_XT_MATCH_LENGTH=y
++CONFIG_NETFILTER_XT_MATCH_LIMIT=y
++CONFIG_NETFILTER_XT_MATCH_MAC=y
++CONFIG_NETFILTER_XT_MATCH_MARK=y
++CONFIG_NETFILTER_XT_MATCH_PKTTYPE=y
++CONFIG_NETFILTER_XT_MATCH_POLICY=y
++CONFIG_NETFILTER_XT_MATCH_QUOTA2=y
++CONFIG_NETFILTER_XT_MATCH_QUOTA=y
++CONFIG_NETFILTER_XT_MATCH_SOCKET=y
++CONFIG_NETFILTER_XT_MATCH_STATE=y
++CONFIG_NETFILTER_XT_MATCH_STATISTIC=y
++CONFIG_NETFILTER_XT_MATCH_STRING=y
++CONFIG_NETFILTER_XT_MATCH_TIME=y
++CONFIG_NETFILTER_XT_MATCH_U32=y
++CONFIG_NETFILTER_XT_TARGET_CLASSIFY=y
++CONFIG_NETFILTER_XT_TARGET_CONNMARK=y
++CONFIG_NETFILTER_XT_TARGET_CONNSECMARK=y
++CONFIG_NETFILTER_XT_TARGET_IDLETIMER=y
++CONFIG_NETFILTER_XT_TARGET_MARK=y
++CONFIG_NETFILTER_XT_TARGET_NFLOG=y
++CONFIG_NETFILTER_XT_TARGET_NFQUEUE=y
++CONFIG_NETFILTER_XT_TARGET_SECMARK=y
++CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
++CONFIG_NETFILTER_XT_TARGET_TPROXY=y
++CONFIG_NETFILTER_XT_TARGET_TRACE=y
++CONFIG_NET_CLS_ACT=y
++CONFIG_NET_CLS_U32=y
++CONFIG_NET_EMATCH=y
++CONFIG_NET_EMATCH_U32=y
++CONFIG_NET_IPVTI=y
++CONFIG_NET_KEY=y
++CONFIG_NET_SCHED=y
++CONFIG_NET_SCH_HTB=y
++CONFIG_NF_CONNTRACK=y
++CONFIG_NF_CONNTRACK_AMANDA=y
++CONFIG_NF_CONNTRACK_EVENTS=y
++CONFIG_NF_CONNTRACK_FTP=y
++CONFIG_NF_CONNTRACK_H323=y
++CONFIG_NF_CONNTRACK_IPV4=y
++CONFIG_NF_CONNTRACK_IPV6=y
++CONFIG_NF_CONNTRACK_IRC=y
++CONFIG_NF_CONNTRACK_NETBIOS_NS=y
++CONFIG_NF_CONNTRACK_PPTP=y
++CONFIG_NF_CONNTRACK_SANE=y
++CONFIG_NF_CONNTRACK_SECMARK=y
++CONFIG_NF_CONNTRACK_TFTP=y
++CONFIG_NF_CT_NETLINK=y
++CONFIG_NF_CT_PROTO_DCCP=y
++CONFIG_NF_CT_PROTO_SCTP=y
++CONFIG_NF_CT_PROTO_UDPLITE=y
++CONFIG_NF_NAT=y
++CONFIG_NO_HZ=y
++CONFIG_PACKET=y
++CONFIG_PM_WAKELOCKS=y
++CONFIG_PPP=y
++CONFIG_PPPOLAC=y
++CONFIG_PPPOPNS=y
++CONFIG_PPP_BSDCOMP=y
++CONFIG_PPP_DEFLATE=y
++CONFIG_PPP_MPPE=y
++CONFIG_PREEMPT=y
++CONFIG_PROC_FS=y
++CONFIG_PROFILING=y
++CONFIG_RTC_CLASS=y
++CONFIG_SECCOMP=y
++CONFIG_SECCOMP_FILTER=y
++CONFIG_SECURITY=y
++CONFIG_SECURITY_NETWORK=y
++CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y
++CONFIG_SECURITY_SELINUX=y
++CONFIG_SHMEM=y
++CONFIG_SIGNALFD=y
++CONFIG_STAGING=y
++CONFIG_SUSPEND=y
++CONFIG_SYNC_FILE=y
++CONFIG_SYSFS=y
++CONFIG_TIMERFD=y
++CONFIG_TUN=y
++CONFIG_UID_SYS_STATS=y
++CONFIG_UNIX=y
++CONFIG_USB_CONFIGFS=y
++CONFIG_USB_CONFIGFS_F_ACC=y
++CONFIG_USB_CONFIGFS_F_AUDIO_SRC=y
++CONFIG_USB_CONFIGFS_F_FS=y
++CONFIG_USB_CONFIGFS_F_MIDI=y
++CONFIG_USB_CONFIGFS_UEVENT=y
++CONFIG_USB_GADGET=y
++CONFIG_USB_SUPPORT=y
++CONFIG_XFRM_USER=y
+diff --git a/hidl/manifest.xml b/hidl/manifest.xml
+index 57e417b5e630ce7143debf2070b42147ab1c0bc5..d62007c9f2f07910fc08b8510b89bc72d82c648a 100644
+--- a/hidl/manifest.xml
++++ b/hidl/manifest.xml
+@@ -126,15 +126,6 @@
+             <instance>default</instance>
+         </interface>
+     </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.memtrack</name>
+-        <transport>hwbinder</transport>
+-        <version>1.0</version>
+-        <interface>
+-            <name>IMemtrack</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+     <hal format="hidl">
+         <name>android.hardware.nfc</name>
+         <transport>hwbinder</transport>
+@@ -182,15 +173,6 @@
+             <instance>default</instance>
+         </interface>
+     </hal>
+-    <hal format="hidl">
+-        <name>android.hardware.vibrator</name>
+-        <transport>hwbinder</transport>
+-        <version>1.0</version>
+-        <interface>
+-            <name>IVibrator</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+     <hal format="hidl">
+         <name>vendor.huawei.hardware.biometrics.fingerprint</name>
+         <transport>hwbinder</transport>

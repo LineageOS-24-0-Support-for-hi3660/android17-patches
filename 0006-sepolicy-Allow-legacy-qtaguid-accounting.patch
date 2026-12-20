@@ -1,0 +1,32 @@
+diff --git a/private/netd.te b/private/netd.te
+index 38e3730680f63435c107fb59eae34c2d41ed9a86..4a48aed9bd55383a4f5b86cdfb1e102a9a25a33e 100644
+--- a/private/netd.te
++++ b/private/netd.te
+@@ -85,6 +85,14 @@ allow netd system_file:file lock;
+ dontaudit netd system_file:dir write;
+ 
+ r_dir_file(netd, proc_net_type)
++
++# Legacy kernels account traffic through xt_qtaguid instead of BPF. netd1shot
++# restores node ownership before system_server accesses the counters.
++allow netd proc_qtaguid_stat:dir search;
++allow netd proc_qtaguid_stat:file { getattr setattr };
++allow netd proc_qtaguid_ctrl:file { getattr open write setattr };
++allow netd qtaguid_device:chr_file { getattr open read setattr };
++
+ # For /proc/sys/net/ipv[46]/route/flush.
+ allow netd proc_net_type:file rw_file_perms;
+ 
+diff --git a/private/system_server.te b/private/system_server.te
+index 355e5b9a212464c42367bb03cb7240208f86a91b..2e42883a86ac611a49a40fee08529521fc83afc8 100644
+--- a/private/system_server.te
++++ b/private/system_server.te
+@@ -1303,6 +1303,8 @@ allow system_server dmabuf_system_secure_heap_device:chr_file r_file_perms;
+ r_dir_file(system_server, proc_asound)
+ r_dir_file(system_server, proc_net_type)
+ r_dir_file(system_server, proc_qtaguid_stat)
++allow system_server proc_qtaguid_ctrl:file { getattr open write };
++allow system_server qtaguid_device:chr_file { getattr open read };
+ allow system_server {
+   proc_cmdline
+   proc_loadavg

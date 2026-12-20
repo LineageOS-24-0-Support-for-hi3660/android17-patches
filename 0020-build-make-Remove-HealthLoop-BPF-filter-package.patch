@@ -1,0 +1,16 @@
+diff --git a/target/product/base_vendor.mk b/target/product/base_vendor.mk
+index fe48a30165145555d37a9d8dc420baf543e0cf9d..c76a594518409df1addc151e8392c259c13633b9 100644
+--- a/target/product/base_vendor.mk
++++ b/target/product/base_vendor.mk
+@@ -77,11 +77,6 @@ PRODUCT_PACKAGES += \
+     shell_and_utilities_vendor \
+     odm-build.prop \
+ 
+-# libhealthloop BPF filter. This is in base_vendor.mk because libhealthloop must
+-# be a static library and because the Android build system ignores 'required'
+-# sections for static libraries.
+-PRODUCT_PACKAGES += filterPowerSupplyEvents.o
+-
+ # Base modules when shipping api level is less than or equal to 34
+ PRODUCT_PACKAGES_SHIPPING_API_LEVEL_34 += \
+      android.hidl.memory@1.0-impl.vendor \

@@ -1,0 +1,170 @@
+diff --git a/current.txt b/current.txt
+index 4b6a15b20a..1f717f72dc 100644
+--- a/current.txt
++++ b/current.txt
+@@ -148,6 +148,8 @@ dee83e5c864fbbee8f02448d0800be32f06856386b9f907bc5d952208c9434f9 android.hardwar
+ 4ef57499273f38bdbdd0c15e56ee7a4bc5f18a5644092170a531df3541d9e015 android.hardware.usb@1.0::IUsb
+ 4be7881e411ba42784bf5b7354c14ae0cf161004d39433aaecaab0d19ea99354 android.hardware.usb@1.0::IUsbCallback
+ f7e6e747910a3cd0a35846141e3b990a6a612a297b2b70ccd5740b646a450a8c android.hardware.usb@1.0::types
++06ea64cc3565777f3b259e400ffa7100d07f3827ad9357b0c5d3c651384e5553 android.hardware.vibrator@1.0::IVibrator
++0fecd34ae64f32eff6aa615fd662349242c0b8b6e303ef05a7cb5776c732f413 android.hardware.vibrator@1.0::types
+ b9be36719a8ad534000a51ea07be91be94c405bf1e038ae825acf65087ffd378 android.hardware.wifi@1.0::IWifi
+ ee0224ee18813506d9d6f13d8c8e4679f053c290a443a52a7c52a5d3c852262b android.hardware.wifi@1.0::IWifiApIface
+ f3eecc489deb4c74892f59eb7adb769063bd5c354ac132b626a5f42b363d36bc android.hardware.wifi@1.0::IWifiChip
+diff --git a/vibrator/1.0/Android.bp b/vibrator/1.0/Android.bp
+new file mode 100644
+index 0000000000..2079ac0e91
+--- /dev/null
++++ b/vibrator/1.0/Android.bp
+@@ -0,0 +1,19 @@
++// Legacy interface required by Huawei vendor extensions.
++
++package {
++    default_applicable_licenses: ["hardware_interfaces_license"],
++}
++
++hidl_interface {
++    name: "android.hardware.vibrator@1.0",
++    root: "android.hardware",
++    srcs: [
++        "types.hal",
++        "IVibrator.hal",
++    ],
++    interfaces: [
++        "android.hidl.base@1.0",
++    ],
++    gen_java: true,
++    gen_java_constants: true,
++}
+diff --git a/vibrator/1.0/IVibrator.hal b/vibrator/1.0/IVibrator.hal
+new file mode 100644
+index 0000000000..757ad0d74f
+--- /dev/null
++++ b/vibrator/1.0/IVibrator.hal
+@@ -0,0 +1,72 @@
++/*
++ * Copyright (C) 2016 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.hardware.vibrator@1.0;
++
++interface IVibrator {
++  /**
++   * Turn on vibrator
++   *
++   * This function must only be called after the previous timeout has expired or
++   * was canceled (through off()).
++   * @param timeout_ms number of milliseconds to vibrate.
++   * @return vibratorOnRet whether vibrator command was successful or not.
++   */
++  on(uint32_t timeoutMs) generates (Status vibratorOnRet);
++
++  /**
++   * Turn off vibrator
++   *
++   * Cancel a previously-started vibration, if any.
++   * @return vibratorOffRet whether vibrator command was successful or not.
++   */
++  off() generates (Status vibratorOffRet);
++
++  /**
++   * Returns whether the vibrator supports changes to its vibrational amplitude.
++   */
++  supportsAmplitudeControl() generates (bool supports);
++
++  /**
++   * Sets the motor's vibrational amplitude.
++   *
++   * Changes the force being produced by the underlying motor.
++   *
++   * @param amplitude The unitless force setting. Note that this number must
++   *                  be between 1 and 255, inclusive. If the motor does not
++   *                  have exactly 255 steps, it must do it's best to map it
++   *                  onto the number of steps it does have.
++   * @return status Whether the command was successful or not. Must return
++   *                Status::UNSUPPORTED_OPERATION if setting the amplitude is
++   *                not supported by the device.
++   */
++  setAmplitude(uint8_t amplitude) generates (Status status);
++
++  /**
++   * Fire off a predefined haptic event.
++   *
++   * @param event The type of haptic event to trigger.
++   * @return status Whether the effect was successfully performed or not. Must
++   *                return Status::UNSUPPORTED_OPERATION is the effect is not
++   *                supported.
++   * @return lengthMs The length of time the event is expected to take in
++   *                  milliseconds. This doesn't need to be perfectly accurate,
++   *                  but should be a reasonable approximation. Should be a
++   *                  positive, non-zero value if the returned status is
++   *                  Status::OK, and set to 0 otherwise.
++   */
++  perform(Effect effect, EffectStrength strength) generates (Status status, uint32_t lengthMs);
++};
+diff --git a/vibrator/1.0/types.hal b/vibrator/1.0/types.hal
+new file mode 100644
+index 0000000000..a080c07911
+--- /dev/null
++++ b/vibrator/1.0/types.hal
+@@ -0,0 +1,48 @@
++/*
++ * Copyright (C) 2016 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.hardware.vibrator@1.0;
++
++enum Status : uint32_t {
++    OK,
++    UNKNOWN_ERROR,
++    BAD_VALUE,
++    UNSUPPORTED_OPERATION
++};
++
++@export
++enum Effect : uint32_t {
++    /**
++     * A single click effect.
++     *
++     * This effect should produce a sharp, crisp click sensation.
++     */
++    CLICK,
++    /**
++     * A double click effect.
++     *
++     * This effect should produce two sequential sharp, crisp click sensations with a minimal
++     * amount of time between them.
++     */
++    DOUBLE_CLICK
++};
++
++@export
++enum EffectStrength : uint8_t {
++    LIGHT,
++    MEDIUM,
++    STRONG
++};

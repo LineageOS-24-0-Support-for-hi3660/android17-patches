@@ -1,0 +1,50 @@
+diff --git a/core/jni/com_android_internal_os_ZygoteInit.cpp b/core/jni/com_android_internal_os_ZygoteInit.cpp
+index 56c01ba2c3a31b4ea9ac2b54bfff513707653068..3131215d84016ab995845c46233558fa27ca66a1 100644
+--- a/core/jni/com_android_internal_os_ZygoteInit.cpp
++++ b/core/jni/com_android_internal_os_ZygoteInit.cpp
+@@ -17,22 +17,45 @@
+ #define LOG_TAG "Zygote"
+ 
+ #include <android/graphics/jni_runtime.h>
++#include <stdint.h>
+ #include <ui/GraphicBufferMapper.h>
+ 
+ #include "core_jni_helpers.h"
+ 
+ namespace {
+ 
++// Legacy ARM64 mapper/graphics blobs can use x18 as a scratch register. Preserve
++// the zygote's shadow call stack pointer so its children do not inherit that
++// corruption. Keep the save/restore inline: restoration must not call another
++// function while x18 may be invalid. Android's ARM64 ABI reserves x18.
++#if defined(__aarch64__)
++#define PRESERVE_ZYGOTE_X18() \
++    uintptr_t saved_x18; \
++    __asm__ __volatile__("mov %0, x18" : "=r"(saved_x18) : : "memory")
++#define RESTORE_ZYGOTE_X18() \
++    __asm__ __volatile__("mov x18, %0" : : "r"(saved_x18) : "memory")
++#else
++#define PRESERVE_ZYGOTE_X18()
++#define RESTORE_ZYGOTE_X18()
++#endif
++
+ void android_internal_os_ZygoteInit_nativePreloadAppProcessHALs(JNIEnv* env, jclass) {
++    PRESERVE_ZYGOTE_X18();
+     android::GraphicBufferMapper::preloadHal();
++    RESTORE_ZYGOTE_X18();
+     // Add preloading here for other HALs that are (a) always passthrough, and
+     // (b) loaded by most app processes.
+ }
+ 
+ void android_internal_os_ZygoteInit_nativePreloadGraphicsDriver(JNIEnv* env, jclass) {
++    PRESERVE_ZYGOTE_X18();
+     zygote_preload_graphics();
++    RESTORE_ZYGOTE_X18();
+ }
+ 
++#undef PRESERVE_ZYGOTE_X18
++#undef RESTORE_ZYGOTE_X18
++
+ const JNINativeMethod gMethods[] = {
+     { "nativePreloadAppProcessHALs", "()V",
+       (void*)android_internal_os_ZygoteInit_nativePreloadAppProcessHALs },

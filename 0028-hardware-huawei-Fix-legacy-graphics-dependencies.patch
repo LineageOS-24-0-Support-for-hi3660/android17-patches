@@ -1,0 +1,126 @@
+diff --git a/perf/libperfgenius_client/PerfGenius.cpp b/perf/libperfgenius_client/PerfGenius.cpp
+index 07135a1f49d6730ccfa465be33cbf2a01e314fac..2e19a6740506e2c110617ac565872ee96e5786c0 100644
+--- a/perf/libperfgenius_client/PerfGenius.cpp
++++ b/perf/libperfgenius_client/PerfGenius.cpp
+@@ -7,17 +7,20 @@
+ #define LOG_TAG "libperfgenius_client"
+ 
+ #include <android-base/logging.h>
++#include <cstdint>
+ #include <vector>
+ 
+ #include "PerfGenius.h"
+ 
++// Huawei's handles are 64-bit on both ARM and ARM64.
+ int perfRequest(uint32_t dur, [[maybe_unused]] const std::vector<ClientPerfRequestInfo>& requests,
+-                [[maybe_unused]] unsigned long& outParam) {
++                uint64_t& outParam) {
+     LOG(INFO) << __func__ << ": dur: " << dur;
++    outParam = 0;
+     return 0;
+ }
+ 
+-int perfRelease(unsigned long hdl) {
++int perfRelease(uint64_t hdl) {
+     LOG(INFO) << __func__ << ": hdl: " << hdl;
+     return 0;
+ }
+diff --git a/vndk/Android.mk b/vndk/Android.mk
+index 4abf55bc2cb20663b3b77dd83d8c1e6d3ae2e301..fddab3bbcd7f3671ad72be38484180a5a46cf141 100644
+--- a/vndk/Android.mk
++++ b/vndk/Android.mk
+@@ -15,6 +15,69 @@ include $(BUILD_PREBUILT)
+ 
+ # libprotobuf-cpp-{full,lite}-v29 are provided by hardware/lineage/compat.
+ 
++# libui-v28 needs the matching configstore clients, which no longer have source modules.
++include $(CLEAR_VARS)
++LOCAL_MODULE := android.hardware.configstore@1.0-v28
++LOCAL_MODULE_STEM := android.hardware.configstore@1.0
++LOCAL_MULTILIB := both
++LOCAL_SRC_FILES_arm := v28/arm/arch-arm-armv7-a-neon/shared/vndk-core/android.hardware.configstore@1.0.so
++LOCAL_SRC_FILES_arm64 := v28/arm64/arch-arm64-armv8-a/shared/vndk-core/android.hardware.configstore@1.0.so
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MODULE_TARGET_ARCH := arm arm64
++LOCAL_MODULE_TAGS := optional
++LOCAL_VENDOR_MODULE := true
++LOCAL_SHARED_LIBRARIES := \
++    libc++ \
++    libcutils \
++    libhidlbase \
++    libhidltransport \
++    libhwbinder \
++    liblog \
++    libutils
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := android.hardware.configstore@1.1-v28
++LOCAL_MODULE_STEM := android.hardware.configstore@1.1
++LOCAL_MULTILIB := both
++LOCAL_SRC_FILES_arm := v28/arm/arch-arm-armv7-a-neon/shared/vndk-core/android.hardware.configstore@1.1.so
++LOCAL_SRC_FILES_arm64 := v28/arm64/arch-arm64-armv8-a/shared/vndk-core/android.hardware.configstore@1.1.so
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MODULE_TARGET_ARCH := arm arm64
++LOCAL_MODULE_TAGS := optional
++LOCAL_VENDOR_MODULE := true
++LOCAL_SHARED_LIBRARIES := \
++    android.hardware.configstore@1.0-v28 \
++    libc++ \
++    libcutils \
++    libhidlbase \
++    libhidltransport \
++    libhwbinder \
++    liblog \
++    libutils
++include $(BUILD_PREBUILT)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := android.hardware.configstore-utils-v28
++LOCAL_MODULE_STEM := android.hardware.configstore-utils
++LOCAL_MULTILIB := both
++LOCAL_SRC_FILES_arm := v28/arm/arch-arm-armv7-a-neon/shared/vndk-core/android.hardware.configstore-utils.so
++LOCAL_SRC_FILES_arm64 := v28/arm64/arch-arm64-armv8-a/shared/vndk-core/android.hardware.configstore-utils.so
++LOCAL_MODULE_SUFFIX := .so
++LOCAL_MODULE_CLASS := SHARED_LIBRARIES
++LOCAL_MODULE_TARGET_ARCH := arm arm64
++LOCAL_MODULE_TAGS := optional
++LOCAL_VENDOR_MODULE := true
++LOCAL_SHARED_LIBRARIES := \
++    android.hardware.configstore@1.0-v28 \
++    android.hardware.configstore@1.1-v28 \
++    libbase \
++    libc++ \
++    libhidlbase
++include $(BUILD_PREBUILT)
++
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := libui-v28
+ LOCAL_MULTILIB := both
+@@ -26,6 +89,24 @@ LOCAL_MODULE_TARGET_ARCH := arm arm64
+ LOCAL_MODULE_TAGS := optional
+ LOCAL_CHECK_ELF_FILES := false
+ LOCAL_VENDOR_MODULE := true
++LOCAL_SHARED_LIBRARIES := \
++    android.hardware.configstore@1.0-v28 \
++    android.hardware.configstore-utils-v28 \
++    android.hardware.graphics.allocator@2.0 \
++    android.hardware.graphics.common@1.1 \
++    android.hardware.graphics.mapper@2.0 \
++    android.hardware.graphics.mapper@2.1 \
++    libbase \
++    libc++ \
++    libcutils \
++    libhardware \
++    libhidlbase \
++    libhidltransport \
++    libhwbinder \
++    liblog \
++    libsync \
++    libutils \
++    libutilscallstack
+ include $(BUILD_PREBUILT)
+ 
+ include $(CLEAR_VARS)

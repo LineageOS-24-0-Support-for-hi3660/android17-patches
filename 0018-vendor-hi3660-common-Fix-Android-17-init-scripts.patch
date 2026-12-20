@@ -1,0 +1,32 @@
+diff --git a/proprietary/vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc b/proprietary/vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc
+index 8740858c877ac01e29e400ae311cd9f92c52866e..34e4c9f9ea30e5bb7a411b4cb9faeeadee8d6cd1 100644
+--- a/proprietary/vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc
++++ b/proprietary/vendor/etc/init/android.hardware.drm@1.1-service.widevine.rc
+@@ -10,7 +10,9 @@ service vendor.move_data_sh /system/bin/move_widevine_data.sh
+     oneshot
+ 
+ service vendor.drm-widevine-hal-1-1 /vendor/bin/hw/android.hardware.drm@1.1-service.widevine
++    interface android.hardware.drm@1.0::ICryptoFactory widevine
+     interface android.hardware.drm@1.1::ICryptoFactory widevine
++    interface android.hardware.drm@1.0::IDrmFactory widevine
+     interface android.hardware.drm@1.1::IDrmFactory widevine
+     class hal
+     user media
+diff --git a/proprietary/vendor/etc/init/aptouch_daemon.rc b/proprietary/vendor/etc/init/aptouch_daemon.rc
+index a67f120cd01ff7ee444de6db3a8c41c6f6239ab2..271582af364c2a3728371bd9ccb497df46b86bcb 100644
+--- a/proprietary/vendor/etc/init/aptouch_daemon.rc
++++ b/proprietary/vendor/etc/init/aptouch_daemon.rc
+@@ -1,7 +1,7 @@
+ #tp hostprocessing daemon
+ service aptouch /system/vendor/bin/aptouch_daemon
+     user root
+-    group root system shell dsm wakelock
++    group root system shell wakelock
+ 
+ on boot
+     start aptouch
+@@ -11,4 +11,3 @@ on property:odm.thp.service_enable=1
+ 
+ on property:odm.thp.service_enable=0
+     stop aptouch
+-

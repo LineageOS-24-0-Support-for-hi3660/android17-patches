@@ -1,0 +1,89 @@
+diff --git a/common/vendor/file.te b/common/vendor/file.te
+index fb771e63cf4e9ce2d3c87d1c6ebf290002e61ce3..44ae059c8d29b6b1e7e32984abce6cd619bc05bc 100644
+--- a/common/vendor/file.te
++++ b/common/vendor/file.te
+@@ -1,3 +1,6 @@
++# Memory accounting
++type vendor_proc_memtrack, fs_type, proc_type;
++
+ # Mount points
+ type modem_file, file_type;
+ type modem_vendor_file, file_type, vendor_file_type;
+@@ -5,5 +8,6 @@ type hisee_file, file_type;
+ type splashtwo_file, file_type;
+ 
+ # TEE
+-type teecd_data_file, file_type;
+-type vendor_teecd_data_file, file_type, vendor_file_type;
++# Legacy secure storage is core data; /data/vendor storage is vendor data.
++type teecd_data_file, file_type, data_file_type, core_data_file_type;
++type vendor_teecd_data_file, file_type, data_file_type;
+diff --git a/common/vendor/file_contexts b/common/vendor/file_contexts
+index d1d02b3..6396f25 100644
+--- a/common/vendor/file_contexts
++++ b/common/vendor/file_contexts
+@@ -60,6 +60,9 @@
+ /vendor/bin/hw/vendor\.huawei\.hardware\.jpegdec@1\.0-service u:object_r:vendor_hal_hisi_media_default_exec:s0
+ /vendor/bin/hw/vendor\.huawei\.hardware\.graphics\.mediacomm@2\.0-service u:object_r:vendor_hal_hisi_media_default_exec:s0
+ 
++# Memtrack
++/vendor/bin/hw/android\.hardware\.memtrack-service\.hisi u:object_r:hal_memtrack_default_exec:s0
++
+ # Otherdevices
+ /vendor/bin/hw/vendor\.huawei\.hardware\.otherdevices@1\.0-service u:object_r:vendor_hal_hisi_otherdevices_default_exec:s0
+ 
+@@ -75,6 +78,7 @@
+ /vendor/bin/hw/vendor\.huawei\.hardware\.power@1\.0-service u:object_r:hal_power_default_exec:s0
+ /vendor/bin/hw/android\.hardware\.power-service\.huawei-libperfmgr u:object_r:hal_power_default_exec:s0
+ /vendor/bin/hw/android\.hardware\.power-service\.pixel-libperfmgr u:object_r:hal_power_default_exec:s0
++/vendor/bin/hw/android\.hardware\.power-service\.lineage-libperfmgr u:object_r:hal_power_default_exec:s0
+ 
+ # Secure element
+ /vendor/bin/hw/android\.hardware\.secure_element@1\.0-service\.hisi u:object_r:hal_secure_element_default_exec:s0
+diff --git a/common/vendor/genfs_contexts b/common/vendor/genfs_contexts
+new file mode 100644
+index 0000000..bcf6698
+--- /dev/null
++++ b/common/vendor/genfs_contexts
+@@ -0,0 +1,2 @@
++genfscon proc /gpu_memory u:object_r:vendor_proc_memtrack:s0
++genfscon proc /memtrack u:object_r:vendor_proc_memtrack:s0
+diff --git a/common/vendor/hal_memtrack_default.te b/common/vendor/hal_memtrack_default.te
+new file mode 100644
+index 0000000..5748ca4
+--- /dev/null
++++ b/common/vendor/hal_memtrack_default.te
+@@ -0,0 +1 @@
++allow hal_memtrack_default vendor_proc_memtrack:file r_file_perms;
+diff --git a/lineage/vendor/file_contexts b/lineage/vendor/file_contexts
+index def8752..acff347 100644
+--- a/lineage/vendor/file_contexts
++++ b/lineage/vendor/file_contexts
+@@ -1,5 +1,5 @@
+ # Livedisplay
+-/vendor/bin/hw/vendor\.lineage\.livedisplay@2\.1-service\.hisi u:object_r:vendor_hal_lineage_livedisplay_hisi_default_exec:s0
++/vendor/bin/hw/vendor\.lineage\.livedisplay-service\.hisi u:object_r:vendor_hal_lineage_livedisplay_hisi_default_exec:s0
+ 
+ # Touch
+ /vendor/bin/hw/vendor\.lineage\.touch@1\.0-service\.hisi u:object_r:vendor_hal_lineage_touch_hisi_default_exec:s0
+diff --git a/lineage/vendor/genfs_contexts b/lineage/vendor/genfs_contexts
+new file mode 100644
+index 0000000..cd5fc75
+--- /dev/null
++++ b/lineage/vendor/genfs_contexts
+@@ -0,0 +1 @@
++genfscon sysfs /devices/virtual/graphics/fb0/lcd_color_temperature u:object_r:sysfs_livedisplay_tuneable:s0
+diff --git a/lineage/vendor/vendor_hal_lineage_livedisplay_hisi.te b/lineage/vendor/vendor_hal_lineage_livedisplay_hisi.te
+index 4945841..62fe04d 100644
+--- a/lineage/vendor/vendor_hal_lineage_livedisplay_hisi.te
++++ b/lineage/vendor/vendor_hal_lineage_livedisplay_hisi.te
+@@ -1,5 +1,8 @@
+ type vendor_hal_lineage_livedisplay_hisi_default, domain;
+-hal_server_domain(vendor_hal_lineage_livedisplay_hisi_default, vendor_hal_lineage_livedisplay_hisi)
++hal_server_domain(vendor_hal_lineage_livedisplay_hisi_default, hal_lineage_livedisplay)
+ 
+ type vendor_hal_lineage_livedisplay_hisi_default_exec, exec_type, vendor_file_type, file_type;
+ init_daemon_domain(vendor_hal_lineage_livedisplay_hisi_default)
++
++binder_call(vendor_hal_lineage_livedisplay_hisi_default, servicemanager)
++allow vendor_hal_lineage_livedisplay_hisi_default sysfs_livedisplay_tuneable:file rw_file_perms;

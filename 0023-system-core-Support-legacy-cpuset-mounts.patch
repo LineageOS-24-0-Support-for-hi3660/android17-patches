@@ -1,0 +1,24 @@
+diff --git a/libprocessgroup/setup/cgroup_map_write.cpp b/libprocessgroup/setup/cgroup_map_write.cpp
+index 0b26e9568..91ab20dc8 100644
+--- a/libprocessgroup/setup/cgroup_map_write.cpp
++++ b/libprocessgroup/setup/cgroup_map_write.cpp
+@@ -199,8 +199,17 @@ static bool MountV1CgroupController(const CgroupDescriptor& descriptor) {
+         options += ",noprefix,cpuset_v2_mode";
+     }
+ 
+-    if (mount("none", controller->path(), "cgroup", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+-              options.c_str())) {
++    int res = mount("none", controller->path(), "cgroup", MS_NODEV | MS_NOEXEC | MS_NOSUID,
++                    options.c_str());
++    if (res != 0 && !strcmp(controller->name(), "cpuset") &&
++        (errno == ENOENT || errno == EINVAL)) {
++        // Older kernels reject cpuset_v2_mode as an unknown controller or mount option.
++        // Retain noprefix so Android can still use /dev/cpuset/cpus and /dev/cpuset/mems.
++        LOG(INFO) << "Mounting cpuset with cpuset_v2_mode failed. Retrying without.";
++        res = mount("none", controller->path(), "cgroup", MS_NODEV | MS_NOEXEC | MS_NOSUID,
++                    "cpuset,noprefix");
++    }
++    if (res != 0) {
+         if (IsOptionalController(controller)) {
+             PLOG(INFO) << "Failed to mount optional controller " << controller->name();
+             return true;

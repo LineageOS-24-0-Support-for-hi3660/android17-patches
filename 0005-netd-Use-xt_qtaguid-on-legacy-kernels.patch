@@ -1,0 +1,95 @@
+diff --git a/server/Android.bp b/server/Android.bp
+index 44dc816be1ca43f2da7295238eb1e9591a7ea72c..ac46690f5755c66948d789d650a48916bb2e2b7a 100644
+--- a/server/Android.bp
++++ b/server/Android.bp
+@@ -38,6 +38,7 @@ filegroup {
+ // Modules common to both netd and netd_unit_test
+ cc_library_static {
+     name: "libnetd_server",
++    header_libs: ["bpf_headers"],
+     defaults: [
+         "netd_aidl_interface_lateststable_cpp_shared",
+         "netd_defaults",
+@@ -156,6 +157,7 @@ vintf_fragment {
+ 
+ cc_binary {
+     name: "netd",
++    header_libs: ["bpf_headers"],
+     defaults: [
+         "netd_default_sources",
+     ],
+diff --git a/server/BandwidthController.cpp b/server/BandwidthController.cpp
+index 8a9673874aadc0b069ead63c49f54e5026f28f04..6f80fe29441907d37b6340e60d6cab24d099ea26 100644
+--- a/server/BandwidthController.cpp
++++ b/server/BandwidthController.cpp
+@@ -44,6 +44,7 @@
+ #include "android-base/stringprintf.h"
+ #include "android-base/strings.h"
+ #define LOG_TAG "BandwidthController"
++#include <bpf/KernelUtils.h>
+ #include <cutils/properties.h>
+ #include <log/log.h>
+ 
+@@ -201,6 +202,40 @@ static const uint32_t uidBillingMask = Fwmark::getUidBillingMask();
+  */
+ 
+ std::vector<std::string> getBasicAccountingCommands() {
++    if (android::bpf::isLegacyBpfKernel()) {
++        // xt_qtaguid registers as the owner match. A socket-exists match without
++        // a verdict performs accounting, including packets without a socket.
++        // UID accounting belongs in INPUT/OUTPUT, interface accounting in pre/postrouting.
++        return {
++                "*filter",
++                "-A bw_INPUT -j bw_global_alert",
++                "-A bw_INPUT -p esp -j RETURN",
++                StringPrintf("-A bw_INPUT -m mark --mark 0x%x/0x%x -j RETURN", uidBillingMask,
++                             uidBillingMask),
++                "-A bw_INPUT -m owner --socket-exists",
++                StringPrintf("-A bw_INPUT -j MARK --or-mark 0x%x", uidBillingMask),
++                "-A bw_OUTPUT -j bw_global_alert",
++                "-A bw_OUTPUT -o " IPSEC_IFACE_PREFIX "+ -j RETURN",
++                "-A bw_OUTPUT -m policy --pol ipsec --dir out -j RETURN",
++                "-A bw_OUTPUT -m owner --socket-exists",
++                "-A bw_costly_shared -j bw_penalty_box",
++                "-A bw_penalty_box -j bw_happy_box",
++                "-A bw_happy_box -j bw_data_saver",
++                "-A bw_data_saver -j RETURN",
++                "COMMIT",
++                "*raw",
++                "-A bw_raw_PREROUTING -i " IPSEC_IFACE_PREFIX "+ -j RETURN",
++                "-A bw_raw_PREROUTING -m policy --pol ipsec --dir in -j RETURN",
++                "-A bw_raw_PREROUTING -m owner --socket-exists",
++                "COMMIT",
++                "*mangle",
++                "-A bw_mangle_POSTROUTING -o " IPSEC_IFACE_PREFIX "+ -j RETURN",
++                "-A bw_mangle_POSTROUTING -m policy --pol ipsec --dir out -j RETURN",
++                StringPrintf("-A bw_mangle_POSTROUTING -j MARK --set-mark 0x0/0x%x", uidBillingMask),
++                "-A bw_mangle_POSTROUTING -m owner --socket-exists",
++                COMMIT_AND_CLOSE,
++        };
++    }
+     // clang-format off
+     std::vector<std::string> ipt_basic_accounting_commands = {
+             "*filter",
+diff --git a/server/main.cpp b/server/main.cpp
+index be9a1d03d5d59ae43fc3aa85974af307175598f6..58757d73f1bc3610c84db3889461f2f86332d7fb 100644
+--- a/server/main.cpp
++++ b/server/main.cpp
+@@ -36,6 +36,7 @@
+ #include <android/binder_process.h>
+ #include <binder/IPCThreadState.h>
+ #include <binder/IServiceManager.h>
++#include <bpf/KernelUtils.h>
+ #include <hidl/HidlTransportSupport.h>
+ #include <netdutils/Stopwatch.h>
+ #include <processgroup/processgroup.h>
+@@ -140,7 +141,8 @@ int main(const int argc, const char* argv[]) {
+     }
+ 
+     std::string cg2_path;
+-    if (!CgroupGetControllerPath(CGROUPV2_HIERARCHY_NAME, &cg2_path)) {
++    if (!android::bpf::isLegacyBpfKernel() &&
++        !CgroupGetControllerPath(CGROUPV2_HIERARCHY_NAME, &cg2_path)) {
+         ALOGE("Failed to find cgroup v2 root %s", strerror(errno));
+         exit(1);
+     }

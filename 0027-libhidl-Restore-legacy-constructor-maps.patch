@@ -1,0 +1,70 @@
+diff --git a/transport/HidlBinderSupport.cpp b/transport/HidlBinderSupport.cpp
+index 8b36f1f0ef4a154d515f27533b4f00d5721f241e..819b5f6f1792916277038ae2ba78e64327571076 100644
+--- a/transport/HidlBinderSupport.cpp
++++ b/transport/HidlBinderSupport.cpp
+@@ -254,6 +254,10 @@ sp<IBinder> getOrCreateCachedBinder(::android::hidl::base::V1_0::IBase* ifacePtr
+ 
+     if (sBnObj == nullptr) {
+         auto func = details::getBnConstructorMap().get(descriptor, nullptr);
++        if (!func) {
++            // Legacy vendor prebuilts register in the exported static map.
++            func = details::gBnConstructorMap->get(descriptor, nullptr);
++        }
+         LOG_ALWAYS_FATAL_IF(func == nullptr, "%s getBnConstructorMap returned null for %s",
+                             __func__, descriptor.c_str());
+ 
+diff --git a/transport/HidlPassthroughSupport.cpp b/transport/HidlPassthroughSupport.cpp
+index e059b4dc14a8d00c449b79055ca26edca310df6d..ba8b22ccc12a22172eb127cde41f5f591a783565 100644
+--- a/transport/HidlPassthroughSupport.cpp
++++ b/transport/HidlPassthroughSupport.cpp
+@@ -29,6 +29,10 @@ namespace details {
+ 
+ static sp<IBase> tryWrap(const std::string& descriptor, sp<IBase> iface) {
+     auto func = getBsConstructorMap().get(descriptor, nullptr);
++    if (!func) {
++        // Legacy vendor prebuilts register in the exported static map.
++        func = gBsConstructorMap->get(descriptor, nullptr);
++    }
+     if (func) {
+         return func(static_cast<void*>(iface.get()));
+     }
+diff --git a/transport/InternalStatic.h b/transport/InternalStatic.h
+index a0d1c2df5c690861c65df6a06cd9023778e84104..c1df261f90d96e3926e1e82ec1cccd5e94bd70a6 100644
+--- a/transport/InternalStatic.h
++++ b/transport/InternalStatic.h
+@@ -27,6 +27,11 @@ namespace android {
+ namespace hardware {
+ namespace details {
+ 
++// Legacy vendor prebuilts register constructors in these maps directly.
++// New code must use getBnConstructorMap and getBsConstructorMap instead.
++extern DoNotDestruct<BnConstructorMap> gBnConstructorMap;
++extern DoNotDestruct<BsConstructorMap> gBsConstructorMap;
++
+ // TODO(b/69122224): remove this once no prebuilts reference it
+ extern DoNotDestruct<ConcurrentMap<wp<::android::hidl::base::V1_0::IBase>, SchedPrio>>
+         gServicePrioMap;
+diff --git a/transport/Static.cpp b/transport/Static.cpp
+index fe7c0f05a6e8607aaf5fbe3c09df831925aa04e6..44bc0b7e63f903afbd2ee523239817ec20bef219 100644
+--- a/transport/Static.cpp
++++ b/transport/Static.cpp
+@@ -27,6 +27,9 @@ namespace android {
+ namespace hardware {
+ namespace details {
+ 
++// Deprecated; kept for ABI compatibility with vendor prebuilts. Use getBnConstructorMap.
++DoNotDestruct<BnConstructorMap> gBnConstructorMap{};
++
+ DoNotDestruct<ConcurrentMap<const ::android::hidl::base::V1_0::IBase*,
+                             wp<::android::hardware::BHwBinder>>>
+         gBnMap{};
+@@ -35,6 +38,9 @@ DoNotDestruct<ConcurrentMap<const ::android::hidl::base::V1_0::IBase*,
+ DoNotDestruct<ConcurrentMap<wp<::android::hidl::base::V1_0::IBase>, SchedPrio>> gServicePrioMap{};
+ DoNotDestruct<ConcurrentMap<wp<::android::hidl::base::V1_0::IBase>, bool>> gServiceSidMap{};
+ 
++// Deprecated; kept for ABI compatibility with vendor prebuilts. Use getBsConstructorMap.
++DoNotDestruct<BsConstructorMap> gBsConstructorMap{};
++
+ BnConstructorMap& getBnConstructorMap() {
+     static BnConstructorMap& map = *new BnConstructorMap();
+     return map;

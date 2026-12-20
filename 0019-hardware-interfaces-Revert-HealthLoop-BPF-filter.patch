@@ -1,0 +1,488 @@
+diff --git a/health/utils/libhealthloop/Android.bp b/health/utils/libhealthloop/Android.bp
+index e1b89d14c2b314d7fdb5b66ac92d4ea245725997..b266f67bd8a99027d622e5374848cdc34db6d47c 100644
+--- a/health/utils/libhealthloop/Android.bp
++++ b/health/utils/libhealthloop/Android.bp
+@@ -21,31 +21,6 @@ package {
+     default_applicable_licenses: ["hardware_interfaces_license"],
+ }
+ 
+-bpf {
+-    name: "filterPowerSupplyEvents.o_non_vendor",
+-    srcs: ["filterPowerSupplyEvents.c"],
+-    include_dirs: [
+-        "system/bpf/include/bpf",
+-        "system/bpf/include/defs",
+-    ],
+-    visibility: ["//visibility:private"],
+-}
+-
+-bpf {
+-    name: "filterPowerSupplyEvents.o",
+-    srcs: ["filterPowerSupplyEvents.c"],
+-    include_dirs: [
+-        "system/bpf/include/bpf",
+-        "system/bpf/include/defs",
+-    ],
+-    // "vendor: true" because all binaries that use this BPF filter are vendor
+-    // binaries.
+-    vendor: true,
+-}
+-
+-// Since "required" sections are ignored in static library definitions,
+-// filterPowerSupplyEvents.o has been added in
+-// build/make/target/product/base_vendor.mk.
+ cc_library_static {
+     name: "libhealthloop",
+     vendor_available: true,
+@@ -59,7 +34,6 @@ cc_library_static {
+         "libcutils",
+     ],
+     header_libs: [
+-        "bpf_headers",
+         "libbatteryservice_headers",
+         "libhealthd_headers",
+         "libutils_headers",
+@@ -68,32 +42,3 @@ cc_library_static {
+         "include",
+     ],
+ }
+-
+-cc_genrule {
+-    name: "filterPowerSupplyEvents.h",
+-    out: ["filterPowerSupplyEvents.h"],
+-    srcs: [":filterPowerSupplyEvents.o_non_vendor"],
+-    cmd: "cat $(in) | od -v -tx1 | cut -c9- | grep -v '^$$' | sed 's/^/0x/;s/ /, 0x/g;s/^, //;s/$$/,/' > $(out)",
+-}
+-
+-cc_test_host {
+-    name: "filterPowerSupplyEventsTest",
+-    team: "trendy_team_pixel_system_sw_storage",
+-    srcs: [
+-        "filterPowerSupplyEventsTest.cpp",
+-    ],
+-    shared_libs: [
+-        "libbase",
+-        "libbpf",
+-    ],
+-    static_libs: [
+-        "libgmock",
+-    ],
+-    generated_headers: [
+-        "libbpf_headers",
+-    ],
+-    device_first_generated_headers: [
+-        "filterPowerSupplyEvents.h",
+-    ],
+-    compile_multilib: "64",
+-}
+diff --git a/health/utils/libhealthloop/HealthLoop.cpp b/health/utils/libhealthloop/HealthLoop.cpp
+index 8501f334f4038ca38078b41b16478314187a4c25..52ca9b0c1822a5580c7961b4904e3b2859d4f9d3 100644
+--- a/health/utils/libhealthloop/HealthLoop.cpp
++++ b/health/utils/libhealthloop/HealthLoop.cpp
+@@ -20,6 +20,8 @@
+ #include <health/HealthLoop.h>
+ 
+ #include <errno.h>
++#include <fcntl.h>
++#include <string.h>
+ #include <sys/epoll.h>  // epoll_create1(), epoll_ctl(), epoll_wait()
+ #include <sys/timerfd.h>
+ #include <unistd.h>  // read()
+@@ -30,13 +32,8 @@
+ #include <cutils/uevent.h>
+ #include <healthd/healthd.h>
+ 
+-#include <BpfSyscallWrappers.h>
+-#include <bpf/WaitForProgsLoaded.h>
+ #include <health/utils.h>
+ 
+-using android::base::ErrnoError;
+-using android::base::Result;
+-using android::base::unique_fd;
+ using namespace android;
+ using namespace std::chrono_literals;
+ 
+@@ -162,25 +159,8 @@ void HealthLoop::UeventEvent(uint32_t /*epevents*/) {
+     }
+ }
+ 
+-// Attach a BPF filter to the @uevent_fd file descriptor. This fails in recovery mode because BPF is
+-// not supported in recovery mode.
+-Result<void> HealthLoop::AttachFilter(int uevent_fd) {
+-    static const char prg[] =
+-            "/sys/fs/bpf/vendor/prog_filterPowerSupplyEvents_skfilter_power_supply";
+-    int filter_fd(bpf::retrieveProgram(prg));
+-    if (filter_fd < 0) {
+-        return ErrnoError() << "failed to load BPF program " << prg;
+-    }
+-    if (setsockopt(uevent_fd, SOL_SOCKET, SO_ATTACH_BPF, &filter_fd, sizeof(filter_fd)) < 0) {
+-        close(filter_fd);
+-        return ErrnoError() << "failed to attach BPF program";
+-    }
+-    close(filter_fd);
+-    return {};
+-}
+-
+ void HealthLoop::UeventInit(void) {
+-    uevent_fd_.reset(uevent_create_socket(kUeventMsgLen, true));
++    uevent_fd_.reset(uevent_open_socket(64 * 1024, true));
+ 
+     if (uevent_fd_ < 0) {
+         KLOG_ERROR(LOG_TAG, "uevent_init: uevent_open_socket failed\n");
+@@ -188,33 +168,8 @@ void HealthLoop::UeventInit(void) {
+     }
+ 
+     fcntl(uevent_fd_, F_SETFL, O_NONBLOCK);
+-
+-#ifndef __ANDROID_RECOVERY__
+-    bool charger = base::GetProperty("ro.bootmode", "") == "charger";
+-
+-    if (!charger) bpf::waitForProgsLoaded();
+-#endif
+-
+-    Result<void> attach_result = AttachFilter(uevent_fd_);
+-    if (!attach_result.ok()) {
+-        const std::string& msg = attach_result.error().message();
+-#ifdef __ANDROID_RECOVERY__
+-        KLOG_INFO(LOG_TAG, "%s (expected - recovery mode).\n", msg.c_str());
+-#else
+-        KLOG_WARNING(LOG_TAG, "%s (charger:%d).\n", msg.c_str(), charger);
+-#endif
+-    } else {
+-        KLOG_INFO(LOG_TAG, "Successfully attached the BPF filter to the uevent socket\n");
+-    }
+-
+     if (RegisterEvent(uevent_fd_, &HealthLoop::UeventEvent, EVENT_WAKEUP_FD))
+         KLOG_ERROR(LOG_TAG, "register for uevent events failed\n");
+-
+-    if (uevent_bind(uevent_fd_.get()) < 0) {
+-        uevent_fd_.reset();
+-        KLOG_ERROR(LOG_TAG, "uevent_init: binding socket failed\n");
+-        return;
+-    }
+ }
+ 
+ void HealthLoop::WakeAlarmEvent(uint32_t /*epevents*/) {
+diff --git a/health/utils/libhealthloop/filterPowerSupplyEvents.c b/health/utils/libhealthloop/filterPowerSupplyEvents.c
+deleted file mode 100644
+index 6f295c70983ad9c03d6bad051ada5f9861790a61..0000000000000000000000000000000000000000
+--- a/health/utils/libhealthloop/filterPowerSupplyEvents.c
++++ /dev/null
+@@ -1,79 +0,0 @@
+-/*
+- * Copyright (C) 2024 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-#include <android_bpf_defs.h>
+-#include <linux/bpf.h>         // struct __sk_buff
+-#include <linux/netlink.h>     // struct nlmsghdr
+-#include <stdint.h>
+-
+-static long (*bpf_skb_load_bytes)(const struct __sk_buff* skb, int off, void* to, int len) =
+-    (void*)BPF_FUNC_skb_load_bytes;
+-
+-#define LENGTH_0SUBSYSTEM_EQUAL 11          // length of "\0SUBSYSTEM="
+-#define LENGTH_POWER_SUPPLY0 13             // length of "power_supply\0"
+-
+-// Hexadecimal constants representing the strings, assumes little endian format
+-#define HEX_0SUBSYST 0x5453595342555300uLL  // "\0SUBSYST"
+-#define HEX_EM_EQUAL 0x00000000003d4d45uLL  // "EM=" + null padding
+-
+-#define HEX_POWER_SU 0x75735f7265776f70uLL  // "power_su"
+-#define HEX_PPLY0    0x00000000796c7070uLL  // "pply\0" + null padding
+-
+-DEFINE_BPF_PROG("skfilter/power_supply", AID_ROOT, AID_SYSTEM, skfilter_power_supply)
+-(struct __sk_buff* skb) {
+-    // The first character matched is a '\0'. Starting right past the netlink message header
+-    // is fine since the SUBSYSTEM= text never occurs at the start, as the kernel always
+-    // adds ACTION=%s DEVPATH=%s SUBSYSTEM=%s first and null terminates each.
+-    //
+-    // See also the kobject_uevent_env() implementation:
+-    // https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/tree/lib/kobject_uevent.c?#n473
+-    //
+-    // The upper bound of this loop has been chosen not to exceed the maximum
+-    // number of instructions in a BPF program (BPF loops are unrolled).
+-    #define LENGTH_PREFIX 16 // length of "ACTION=\0DEVPATH="
+-    for (uint64_t i = sizeof(struct nlmsghdr) + LENGTH_PREFIX; i < 256; ++i) {
+-
+-        // 16 bytes is big enough to cover both
+-        uint64_t buf[2] = {};
+-
+-        if (bpf_skb_load_bytes(skb, i, &buf, LENGTH_0SUBSYSTEM_EQUAL))
+-            break;  // too far -> SUBSYSTEM= not found
+-
+-        uint64_t v = (buf[0] ^ HEX_0SUBSYST) | (buf[1] ^ HEX_EM_EQUAL);
+-        asm ("" : "+r" (v));  // prevent compiler optimizing ^ | ^ into != || !=
+-        if (v) continue;  // no match -> try again at next position
+-
+-        i += LENGTH_0SUBSYSTEM_EQUAL;
+-
+-        // No need to zero buffer as second string is not shorter than first
+-
+-        if (bpf_skb_load_bytes(skb, i, &buf, LENGTH_POWER_SUPPLY0))
+-            return 0;  // too far -> cannot match -> drop
+-
+-        v = (buf[0] ^ HEX_POWER_SU) | (buf[1] ^ HEX_PPLY0);
+-        asm ("" : "+r" (v));  // prevent compiler optimizing ^ | ^ into != || !=
+-        if (v) return 0;  // did not match -> drop packet
+-
+-        return skb->len;  // did match -> accept packet
+-    }
+-
+-    // The SUBSYSTEM= text has not been found in the bytes that have been
+-    // examined: let the user space software perform filtering.
+-    return skb->len;
+-}
+-
+-LICENSE("Apache 2.0");
+-CRITICAL("healthd");
+diff --git a/health/utils/libhealthloop/filterPowerSupplyEventsTest.cpp b/health/utils/libhealthloop/filterPowerSupplyEventsTest.cpp
+deleted file mode 100644
+index 04b8bcdfff2c261bb5f400c46912611a6bf217e2..0000000000000000000000000000000000000000
+--- a/health/utils/libhealthloop/filterPowerSupplyEventsTest.cpp
++++ /dev/null
+@@ -1,212 +0,0 @@
+-/*
+- * Copyright (C) 2024 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-#include <android-base/unique_fd.h>
+-#include <bpf/libbpf.h>
+-#include <gtest/gtest.h>
+-#include <linux/bpf.h>  // SO_ATTACH_BPF
+-#include <linux/netlink.h>
+-#include <netinet/in.h>
+-#include <stdio.h>
+-#include <sys/socket.h>
+-#include <string>
+-#include <string_view>
+-
+-#define ASSERT_UNIX_OK(e) ASSERT_GE(e, 0) << strerror(errno)
+-
+-// TODO(bvanassche): remove the code below. See also b/357099095.
+-#ifndef SO_ATTACH_BPF
+-#define SO_ATTACH_BPF 50  // From <asm-generic/socket.h>.
+-#endif
+-
+-using ::android::base::unique_fd;
+-using ::testing::ScopedTrace;
+-
+-struct test_data {
+-    bool discarded;
+-    std::string_view str;
+-};
+-
+-static const uint8_t binary_bpf_prog[] = {
+-#include "filterPowerSupplyEvents.h"
+-};
+-
+-static std::vector<std::unique_ptr<ScopedTrace>>* msg_vec;
+-
+-std::ostream& operator<<(std::ostream& os, const test_data& td) {
+-    os << "{.discarded=" << td.discarded << ", .str=";
+-    for (auto c : td.str) {
+-        if (isprint(c)) {
+-            os << c;
+-        } else {
+-            os << ".";
+-        }
+-    }
+-    return os << '}';
+-}
+-
+-#define RECORD_ERR_MSG(fmt, ...)                                          \
+-    do {                                                                  \
+-        char* str;                                                        \
+-        if (asprintf(&str, fmt, ##__VA_ARGS__) < 0) break;                \
+-        auto st = std::make_unique<ScopedTrace>(__FILE__, __LINE__, str); \
+-        msg_vec->emplace_back(std::move(st));                             \
+-        free(str);                                                        \
+-    } while (0)
+-
+-int libbpf_print_fn(enum libbpf_print_level, const char* fmt, va_list args) {
+-    char* str;
+-    if (vasprintf(&str, fmt, args) < 0) {
+-        return 0;
+-    }
+-    msg_vec->emplace_back(std::make_unique<ScopedTrace>(__FILE__, -1, str));
+-    free(str);
+-    return 0;
+-}
+-
+-static void record_libbpf_output() {
+-    libbpf_set_print(libbpf_print_fn);
+-}
+-
+-class filterPseTest : public testing::TestWithParam<test_data> {};
+-
+-struct ConnectedSockets {
+-    unique_fd write_fd;
+-    unique_fd read_fd;
+-};
+-
+-// socketpair() only supports AF_UNIX sockets. AF_UNIX sockets do not
+-// support BPF filters. Hence connect two TCP sockets with each other.
+-static ConnectedSockets ConnectSockets(int domain, int type, int protocol) {
+-    int _server_fd = socket(domain, type, protocol);
+-    if (_server_fd < 0) {
+-        return {};
+-    }
+-    unique_fd server_fd(_server_fd);
+-
+-    int _write_fd = socket(domain, type, protocol);
+-    if (_write_fd < 0) {
+-        RECORD_ERR_MSG("socket: %s", strerror(errno));
+-        return {};
+-    }
+-    unique_fd write_fd(_write_fd);
+-
+-    struct sockaddr_in sa = {.sin_family = AF_INET, .sin_addr.s_addr = INADDR_ANY};
+-    if (bind(_server_fd, (const struct sockaddr*)&sa, sizeof(sa)) < 0) {
+-        RECORD_ERR_MSG("bind: %s", strerror(errno));
+-        return {};
+-    }
+-    if (listen(_server_fd, 1) < 0) {
+-        RECORD_ERR_MSG("listen: %s", strerror(errno));
+-        return {};
+-    }
+-    socklen_t addr_len = sizeof(sa);
+-    if (getsockname(_server_fd, (struct sockaddr*)&sa, &addr_len) < 0) {
+-        RECORD_ERR_MSG("getsockname: %s", strerror(errno));
+-        return {};
+-    }
+-    errno = 0;
+-    if (connect(_write_fd, (const struct sockaddr*)&sa, sizeof(sa)) < 0 && errno != EINPROGRESS) {
+-        RECORD_ERR_MSG("connect: %s", strerror(errno));
+-        return {};
+-    }
+-    int _read_fd = accept(_server_fd, NULL, NULL);
+-    if (_read_fd < 0) {
+-        RECORD_ERR_MSG("accept: %s", strerror(errno));
+-        return {};
+-    }
+-    unique_fd read_fd(_read_fd);
+-
+-    return {.write_fd = std::move(write_fd), .read_fd = std::move(read_fd)};
+-}
+-
+-TEST_P(filterPseTest, filterPse) {
+-    if (getuid() != 0) {
+-        GTEST_SKIP() << "Must be run as root.";
+-        return;
+-    }
+-    if (!msg_vec) {
+-        msg_vec = new typeof(*msg_vec);
+-    }
+-    std::unique_ptr<int, void (*)(int*)> clear_msg_vec_at_end_of_scope(new int, [](int* p) {
+-        msg_vec->clear();
+-        delete p;
+-    });
+-    record_libbpf_output();
+-
+-    auto connected_sockets = ConnectSockets(AF_INET, SOCK_STREAM, 0);
+-    unique_fd write_fd = std::move(connected_sockets.write_fd);
+-    unique_fd read_fd = std::move(connected_sockets.read_fd);
+-
+-    ASSERT_UNIX_OK(fcntl(read_fd, F_SETFL, O_NONBLOCK));
+-
+-    bpf_object* obj = bpf_object__open_mem(binary_bpf_prog, sizeof(binary_bpf_prog), NULL);
+-    ASSERT_TRUE(obj) << "bpf_object__open() failed" << strerror(errno);
+-
+-    // Find the BPF program within the object.
+-    bpf_program* prog = bpf_object__find_program_by_name(obj, "filterPowerSupplyEvents");
+-    ASSERT_TRUE(prog);
+-
+-    ASSERT_UNIX_OK(bpf_program__set_type(prog, BPF_PROG_TYPE_SOCKET_FILTER));
+-
+-    ASSERT_UNIX_OK(bpf_object__load(obj));
+-
+-    int filter_fd = bpf_program__fd(prog);
+-    ASSERT_UNIX_OK(filter_fd);
+-
+-    int setsockopt_result =
+-            setsockopt(read_fd, SOL_SOCKET, SO_ATTACH_BPF, &filter_fd, sizeof(filter_fd));
+-    ASSERT_UNIX_OK(setsockopt_result);
+-
+-    const test_data param = GetParam();
+-    const std::string header(sizeof(struct nlmsghdr), '\0');
+-    ASSERT_EQ(header.length(), sizeof(struct nlmsghdr));
+-    const std::string data = header + std::string(param.str);
+-    const size_t len = data.length();
+-    std::cerr.write(data.data(), data.length());
+-    std::cerr << ")\n";
+-    ASSERT_EQ(write(write_fd, data.data(), len), len);
+-    std::array<uint8_t, 512> read_buf;
+-    int bytes_read = read(read_fd, read_buf.data(), read_buf.size());
+-    if (bytes_read < 0) {
+-        ASSERT_EQ(errno, EAGAIN);
+-        bytes_read = 0;
+-    } else {
+-        ASSERT_LT(bytes_read, read_buf.size());
+-    }
+-    EXPECT_EQ(bytes_read, param.discarded ? 0 : len);
+-
+-    bpf_object__close(obj);
+-}
+-
+-static constexpr char input0[] = "a";
+-static constexpr char input1[] = "abc\0SUBSYSTEM=block\0";
+-static constexpr char input2[] = "\0SUBSYSTEM=block";
+-static constexpr char input3[] = "\0SUBSYSTEM=power_supply";
+-static constexpr char input4[] = "\0SUBSYSTEM=power_supply\0";
+-static constexpr char input5[] =
+-        "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+-        "012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"
+-        "012345678901234567890123456789012345678901234567890123456789\0SUBSYSTEM=block\0";
+-
+-INSTANTIATE_TEST_SUITE_P(
+-        filterPse, filterPseTest,
+-        testing::Values(test_data{false, std::string_view(input0, sizeof(input0) - 1)},
+-                        test_data{true, std::string_view(input1, sizeof(input1) - 1)},
+-                        test_data{true, std::string_view(input2, sizeof(input2) - 1)},
+-                        test_data{true, std::string_view(input3, sizeof(input3) - 1)},
+-                        test_data{false, std::string_view(input4, sizeof(input4) - 1)},
+-                        test_data{false, std::string_view(input5, sizeof(input5) - 1)}));
+diff --git a/health/utils/libhealthloop/include/health/HealthLoop.h b/health/utils/libhealthloop/include/health/HealthLoop.h
+index 43c38dca104fefcbf54da392860e7e3b19f46795..926d5595921126c549b0f762f48b6b13e50cd0d6 100644
+--- a/health/utils/libhealthloop/include/health/HealthLoop.h
++++ b/health/utils/libhealthloop/include/health/HealthLoop.h
+@@ -20,7 +20,6 @@
+ #include <mutex>
+ #include <vector>
+ 
+-#include <android-base/result.h>
+ #include <android-base/unique_fd.h>
+ #include <healthd/healthd.h>
+ 
+@@ -88,7 +87,6 @@ class HealthLoop {
+     };
+ 
+     int InitInternal();
+-    static android::base::Result<void> AttachFilter(int uevent_fd);
+     void MainLoop();
+     void WakeAlarmInit();
+     void WakeAlarmEvent(uint32_t);

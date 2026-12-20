@@ -1,0 +1,14 @@
+diff --git a/vendor.prop b/vendor.prop
+index 71f0ba7b50e2a746280c762fe6f5264437c967aa..5f78e67793ed22a11c52a25a304f089126fcd9ba 100644
+--- a/vendor.prop
++++ b/vendor.prop
+@@ -48,7 +48,8 @@
+ ro.config.hw_volte_on=true
+ 
+ # Media
+-debug.stagefright.ccodec=0
++# Prefer Codec2 software audio while retaining legacy OMX video priority.
++debug.stagefright.ccodec=1
+ media.stagefright.thumbnail.prefer_hw_codecs=true
+ 
+ # Power HAL

@@ -1,0 +1,543 @@
+diff --git a/livedisplay/Android.bp b/livedisplay/Android.bp
+index a951930..ad172ce 100644
+--- a/livedisplay/Android.bp
++++ b/livedisplay/Android.bp
+@@ -5,24 +5,24 @@
+ //
+ 
+ cc_binary {
+-    name: "vendor.lineage.livedisplay@2.1-service.hisi",
+-    init_rc: ["vendor.lineage.livedisplay@2.1-service.hisi.rc"],
+-    vintf_fragments: ["vendor.lineage.livedisplay@2.1-service.hisi.xml"],
++    name: "vendor.lineage.livedisplay-service.hisi",
++    init_rc: ["vendor.lineage.livedisplay-service.hisi.rc"],
++    vintf_fragments: ["vendor.lineage.livedisplay-service.hisi.xml"],
+     vendor: true,
+-    defaults: ["hidl_defaults"],
++    cflags: [
++        "-Wall",
++        "-Wextra",
++        "-Werror",
++    ],
+     relative_install_path: "hw",
+     shared_libs: [
+         "libbase",
+-        "libbinder",
+-        "libcutils",
+-        "libhidlbase",
+-        "libutils",
+-        "vendor.lineage.livedisplay@2.0",
+-        "vendor.lineage.livedisplay@2.1"
++        "libbinder_ndk",
++        "vendor.lineage.livedisplay-V1-ndk",
+     ],
+ 
+     srcs: [
+-	"DisplayColorCalibration.cpp",
+-        "service.cpp"
+-    ]
++        "DisplayColorCalibration.cpp",
++        "service.cpp",
++    ],
+ }
+diff --git a/livedisplay/DisplayColorCalibration.cpp b/livedisplay/DisplayColorCalibration.cpp
+index 5219b82..25671b1 100644
+--- a/livedisplay/DisplayColorCalibration.cpp
++++ b/livedisplay/DisplayColorCalibration.cpp
+@@ -8,78 +8,86 @@
+ 
+ #include <android-base/file.h>
+ #include <android-base/logging.h>
++#include <android-base/parseint.h>
++#include <android-base/stringprintf.h>
+ #include <android-base/strings.h>
+ 
+ #include <fstream>
+ 
+ #include "DisplayColorCalibration.h"
+ 
++using android::base::ParseInt;
+ using android::base::ReadFileToString;
+ using android::base::Split;
++using android::base::StringPrintf;
+ using android::base::Trim;
+ using android::base::WriteStringToFile;
+ 
++namespace aidl {
+ namespace vendor {
+ namespace lineage {
+ namespace livedisplay {
+-namespace V2_0 {
+ namespace hisi {
+ 
+ static constexpr const char* kColorPath = "/sys/devices/virtual/graphics/fb0/lcd_color_temperature";
++static constexpr int32_t kMaxValue = 32768;
++static constexpr int32_t kMinValue = 1;
+ 
+ bool DisplayColorCalibration::isSupported() {
+     std::fstream rgb(kColorPath, rgb.in | rgb.out);
+     return rgb.good();
+ }
+ 
+-Return<int32_t> DisplayColorCalibration::getMaxValue() {
+-    return 32768;
++ndk::ScopedAStatus DisplayColorCalibration::getMaxValue(int32_t* result) {
++    *result = kMaxValue;
++    return ndk::ScopedAStatus::ok();
+ }
+ 
+-Return<int32_t> DisplayColorCalibration::getMinValue() {
+-    return 1;
++ndk::ScopedAStatus DisplayColorCalibration::getMinValue(int32_t* result) {
++    *result = kMinValue;
++    return ndk::ScopedAStatus::ok();
+ }
+ 
+-Return<void> DisplayColorCalibration::getCalibration(getCalibration_cb _hidl_cb) {
++ndk::ScopedAStatus DisplayColorCalibration::getCalibration(std::vector<int32_t>* result) {
+     std::string tmp;
+ 
+     std::lock_guard<std::mutex> lock(mCachedColorsMutex);
+     if (ReadFileToString(kColorPath, &tmp)) {
+         std::vector<std::string> values = Split(Trim(tmp), ",");
+-        if (values.size() == 9) {
+-            mCachedColors[0] = std::stoi(values[0]);  // R
+-            mCachedColors[1] = std::stoi(values[4]);  // G
+-            mCachedColors[2] = std::stoi(values[8]);  // B
++        std::vector<int32_t> colors(3);
++        if (values.size() == 9 && ParseInt(values[0], &colors[0]) &&
++            ParseInt(values[4], &colors[1]) && ParseInt(values[8], &colors[2])) {
++            mCachedColors = colors;
+         }
+     } else {
+         LOG(ERROR) << "Failed to read color calibration file.";
+     }
+ 
+-    _hidl_cb(mCachedColors);
+-    return Void();
++    *result = mCachedColors;
++    return ndk::ScopedAStatus::ok();
+ }
+ 
+-Return<bool> DisplayColorCalibration::setCalibration(const hidl_vec<int32_t>& rgb) {
+-    std::string contents;
+-
+-    std::lock_guard<std::mutex> lock(mCachedColorsMutex);
+-    for (size_t i = 0; i < rgb.size(); ++i) {
+-        contents += std::to_string(rgb[i]);
+-
+-        if (i < rgb.size() - 1) {
+-            contents += ",0,0,0,";
++ndk::ScopedAStatus DisplayColorCalibration::setCalibration(const std::vector<int32_t>& rgb) {
++    if (rgb.size() != 3) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    }
++    for (int32_t color : rgb) {
++        if (color < kMinValue || color > kMaxValue) {
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
+         }
+     }
+ 
+-    mCachedColors[0] = rgb[0];  // R
+-    mCachedColors[1] = rgb[1];  // G
+-    mCachedColors[2] = rgb[2];  // B
+-
+-    return WriteStringToFile(Trim(contents), kColorPath, true);
++    std::lock_guard<std::mutex> lock(mCachedColorsMutex);
++    const std::string contents = StringPrintf("%d,0,0,0,%d,0,0,0,%d", rgb[0], rgb[1], rgb[2]);
++    if (!WriteStringToFile(contents, kColorPath, true)) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_SERVICE_SPECIFIC);
++    }
++    mCachedColors = rgb;
++    return ndk::ScopedAStatus::ok();
+ }
+ 
+ }  // namespace hisi
+-}  // namespace V2_0
+ }  // namespace livedisplay
+ }  // namespace lineage
+ }  // namespace vendor
++}  // namespace aidl
+diff --git a/livedisplay/DisplayColorCalibration.h b/livedisplay/DisplayColorCalibration.h
+index 7f3a2de..a486063 100644
+--- a/livedisplay/DisplayColorCalibration.h
++++ b/livedisplay/DisplayColorCalibration.h
+@@ -6,26 +6,25 @@
+ 
+ #pragma once
+ 
+-#include <vendor/lineage/livedisplay/2.0/IDisplayColorCalibration.h>
++#include <aidl/vendor/lineage/livedisplay/BnDisplayColorCalibration.h>
+ 
++#include <mutex>
++#include <vector>
++
++namespace aidl {
+ namespace vendor {
+ namespace lineage {
+ namespace livedisplay {
+-namespace V2_0 {
+ namespace hisi {
+ 
+-using ::android::hardware::hidl_vec;
+-using ::android::hardware::Return;
+-using ::android::hardware::Void;
+-
+-class DisplayColorCalibration : public IDisplayColorCalibration {
++class DisplayColorCalibration : public BnDisplayColorCalibration {
+   public:
+     bool isSupported();
+ 
+-    Return<int32_t> getMaxValue() override;
+-    Return<int32_t> getMinValue() override;
+-    Return<void> getCalibration(getCalibration_cb _hidl_cb) override;
+-    Return<bool> setCalibration(const hidl_vec<int32_t>& rgb) override;
++    ndk::ScopedAStatus getMaxValue(int32_t* result) override;
++    ndk::ScopedAStatus getMinValue(int32_t* result) override;
++    ndk::ScopedAStatus getCalibration(std::vector<int32_t>* result) override;
++    ndk::ScopedAStatus setCalibration(const std::vector<int32_t>& rgb) override;
+ 
+   private:
+     std::vector<int32_t> mCachedColors = {32768, 32768, 32768};
+@@ -33,7 +32,7 @@ class DisplayColorCalibration : public IDisplayColorCalibration {
+ };
+ 
+ }  // namespace hisi
+-}  // namespace V2_0
+ }  // namespace livedisplay
+ }  // namespace lineage
+ }  // namespace vendor
++}  // namespace aidl
+diff --git a/livedisplay/service.cpp b/livedisplay/service.cpp
+index fc84f0a..d0d1a23 100644
+--- a/livedisplay/service.cpp
++++ b/livedisplay/service.cpp
+@@ -4,33 +4,28 @@
+  * SPDX-License-Identifier: Apache-2.0
+  */
+ 
+-#define LOG_TAG "vendor.lineage.livedisplay@2.1-service.hisi"
++#define LOG_TAG "vendor.lineage.livedisplay-service.hisi"
+ 
+ #include <android-base/logging.h>
+-#include <binder/ProcessState.h>
+-#include <hidl/HidlTransportSupport.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
+ 
+ #include "DisplayColorCalibration.h"
+ 
+-using android::hardware::configureRpcThreadpool;
+-using android::hardware::joinRpcThreadpool;
+-
+-using ::vendor::lineage::livedisplay::V2_0::IDisplayColorCalibration;
+-using ::vendor::lineage::livedisplay::V2_0::hisi::DisplayColorCalibration;
++using ::aidl::vendor::lineage::livedisplay::hisi::DisplayColorCalibration;
+ 
+ int main() {
+-    android::sp<IDisplayColorCalibration> dcc = new DisplayColorCalibration();
+-
+-    configureRpcThreadpool(1, true /*callerWillJoin*/);
+-
+-    if (dcc->registerAsService() != android::OK) {
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++    auto dcc = ndk::SharedRefBase::make<DisplayColorCalibration>();
++    const std::string instance = std::string(DisplayColorCalibration::descriptor) + "/default";
++    if (AServiceManager_addService(dcc->asBinder().get(), instance.c_str()) != STATUS_OK) {
+         LOG(ERROR) << "Cannot register display color calibration HAL service.";
+         return 1;
+     }
+ 
+     LOG(INFO) << "LiveDisplay HAL service is ready.";
+ 
+-    joinRpcThreadpool();
++    ABinderProcess_joinThreadPool();
+ 
+     LOG(ERROR) << "LiveDisplay HAL service failed to join thread pool.";
+     return 1;
+diff --git a/livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.rc b/livedisplay/vendor.lineage.livedisplay-service.hisi.rc
+similarity index 68%
+rename from livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.rc
+rename to livedisplay/vendor.lineage.livedisplay-service.hisi.rc
+index 149f541..4a5fd47 100644
+--- a/livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.rc
++++ b/livedisplay/vendor.lineage.livedisplay-service.hisi.rc
+@@ -2,7 +2,7 @@ on init
+     chown system system /sys/devices/virtual/graphics/fb0/lcd_color_temperature
+     chmod 0660 /sys/devices/virtual/graphics/fb0/lcd_color_temperature
+ 
+-service vendor.livedisplay-hal-2-1.hisi /vendor/bin/hw/vendor.lineage.livedisplay@2.1-service.hisi
++service vendor.livedisplay-hal.hisi /vendor/bin/hw/vendor.lineage.livedisplay-service.hisi
+     class late_start
+     user system
+     group system
+diff --git a/livedisplay/vendor.lineage.livedisplay-service.hisi.xml b/livedisplay/vendor.lineage.livedisplay-service.hisi.xml
+new file mode 100644
+index 0000000..f995190
+--- /dev/null
++++ b/livedisplay/vendor.lineage.livedisplay-service.hisi.xml
+@@ -0,0 +1,7 @@
++<manifest version="1.0" type="device">
++    <hal format="aidl">
++        <name>vendor.lineage.livedisplay</name>
++        <version>1</version>
++        <fqname>IDisplayColorCalibration/default</fqname>
++    </hal>
++</manifest>
+diff --git a/livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.xml b/livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.xml
+deleted file mode 100644
+index b21edd4..0000000
+--- a/livedisplay/vendor.lineage.livedisplay@2.1-service.hisi.xml
++++ /dev/null
+@@ -1,11 +0,0 @@
+-<manifest version="1.0" type="device">
+-    <hal format="hidl">
+-        <name>vendor.lineage.livedisplay</name>
+-        <transport>hwbinder</transport>
+-        <version>2.1</version>
+-        <interface>
+-            <name>IDisplayColorCalibration</name>
+-            <instance>default</instance>
+-        </interface>
+-    </hal>
+-</manifest>
+diff --git a/memtrack/Android.bp b/memtrack/Android.bp
+new file mode 100644
+index 0000000..21c7830
+--- /dev/null
++++ b/memtrack/Android.bp
+@@ -0,0 +1,28 @@
++//
++// Copyright (C) 2026 The LineageOS Project
++//
++// SPDX-License-Identifier: Apache-2.0
++//
++
++cc_binary {
++    name: "android.hardware.memtrack-service.hisi",
++    vendor: true,
++    relative_install_path: "hw",
++    init_rc: ["android.hardware.memtrack-service.hisi.rc"],
++    vintf_fragments: ["android.hardware.memtrack-service.hisi.xml"],
++    cflags: [
++        "-Wall",
++        "-Wextra",
++        "-Werror",
++    ],
++    shared_libs: [
++        "android.hardware.memtrack-V1-ndk",
++        "libbase",
++        "libbinder_ndk",
++        "libhardware",
++    ],
++    srcs: [
++        "Memtrack.cpp",
++        "service.cpp",
++    ],
++}
+diff --git a/memtrack/Memtrack.cpp b/memtrack/Memtrack.cpp
+new file mode 100644
+index 0000000..0f4f1c2
+--- /dev/null
++++ b/memtrack/Memtrack.cpp
+@@ -0,0 +1,98 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include "Memtrack.h"
++
++#include <unistd.h>
++
++#include <cerrno>
++#include <fstream>
++#include <limits>
++#include <string>
++
++namespace aidl::android::hardware::memtrack::hisi {
++
++namespace {
++
++ndk::ScopedAStatus getGlobalGpuMemory(std::vector<MemtrackRecord>* records) {
++    // The first line is the Mali device's total allocation in pages. The
++    // legacy module only looks up per-process contexts, so it cannot query pid 0.
++    std::ifstream input("/proc/gpu_memory");
++    if (!input.is_open()) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(errno ? errno : EIO);
++    }
++    std::string device;
++    int64_t pages;
++    if (!(input >> device >> pages) || pages < 0) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(EIO);
++    }
++    const long pageSize = sysconf(_SC_PAGESIZE);
++    if (pageSize <= 0 || pages > std::numeric_limits<int64_t>::max() / pageSize) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(EOVERFLOW);
++    }
++    MemtrackRecord record;
++    record.flags = MemtrackRecord::FLAG_SMAPS_UNACCOUNTED | MemtrackRecord::FLAG_PRIVATE |
++                   MemtrackRecord::FLAG_SYSTEM;
++    record.sizeInBytes = pages * pageSize;
++    records->push_back(record);
++    return ndk::ScopedAStatus::ok();
++}
++
++}  // namespace
++
++ndk::ScopedAStatus Memtrack::getMemory(int32_t pid, MemtrackType type,
++                                       std::vector<MemtrackRecord>* records) {
++    records->clear();
++    if (pid < 0 || type < MemtrackType::OTHER || type > MemtrackType::CAMERA) {
++        return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    }
++    if (pid == 0) {
++        return type == MemtrackType::GL ? getGlobalGpuMemory(records) : ndk::ScopedAStatus::ok();
++    }
++    // Huawei accounts for allocations through GL and GRAPHICS. Other valid
++    // categories have no additional allocations to report.
++    if (type != MemtrackType::GL && type != MemtrackType::GRAPHICS) {
++        return ndk::ScopedAStatus::ok();
++    }
++
++    size_t count = 0;
++    int error = mModule->getMemory(mModule, pid, static_cast<int>(type), nullptr, &count);
++    if (error != 0) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(-error);
++    }
++    if (count == 0) {
++        return ndk::ScopedAStatus::ok();
++    }
++    std::vector<memtrack_record> legacyRecords(count);
++    error = mModule->getMemory(mModule, pid, static_cast<int>(type), legacyRecords.data(), &count);
++    if (error != 0) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(-error);
++    }
++    if (count > legacyRecords.size()) {
++        return ndk::ScopedAStatus::fromServiceSpecificError(EOVERFLOW);
++    }
++    records->reserve(count);
++    for (size_t i = 0; i < count; ++i) {
++        const auto& legacy = legacyRecords[i];
++        if (legacy.size_in_bytes > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
++            records->clear();
++            return ndk::ScopedAStatus::fromServiceSpecificError(EOVERFLOW);
++        }
++        MemtrackRecord record;
++        record.flags = static_cast<int32_t>(legacy.flags);
++        record.sizeInBytes = static_cast<int64_t>(legacy.size_in_bytes);
++        records->push_back(record);
++    }
++    return ndk::ScopedAStatus::ok();
++}
++
++ndk::ScopedAStatus Memtrack::getGpuDeviceInfo(std::vector<DeviceInfo>* devices) {
++    devices->clear();
++    // GPU device IDs are optional on kernels older than 5.4.
++    return ndk::ScopedAStatus::fromExceptionCode(EX_UNSUPPORTED_OPERATION);
++}
++
++}  // namespace aidl::android::hardware::memtrack::hisi
+diff --git a/memtrack/Memtrack.h b/memtrack/Memtrack.h
+new file mode 100644
+index 0000000..867117f
+--- /dev/null
++++ b/memtrack/Memtrack.h
+@@ -0,0 +1,26 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <aidl/android/hardware/memtrack/BnMemtrack.h>
++#include <hardware/memtrack.h>
++
++namespace aidl::android::hardware::memtrack::hisi {
++
++class Memtrack : public BnMemtrack {
++  public:
++    explicit Memtrack(const memtrack_module_t* module) : mModule(module) {}
++
++    ndk::ScopedAStatus getMemory(int32_t pid, MemtrackType type,
++                                 std::vector<MemtrackRecord>* records) override;
++    ndk::ScopedAStatus getGpuDeviceInfo(std::vector<DeviceInfo>* devices) override;
++
++  private:
++    const memtrack_module_t* const mModule;
++};
++
++}  // namespace aidl::android::hardware::memtrack::hisi
+diff --git a/memtrack/android.hardware.memtrack-service.hisi.rc b/memtrack/android.hardware.memtrack-service.hisi.rc
+new file mode 100644
+index 0000000..3d89a3a
+--- /dev/null
++++ b/memtrack/android.hardware.memtrack-service.hisi.rc
+@@ -0,0 +1,5 @@
++service vendor.memtrack-hisi /vendor/bin/hw/android.hardware.memtrack-service.hisi
++    class hal
++    user nobody
++    group system
++    interface aidl android.hardware.memtrack.IMemtrack/default
+diff --git a/memtrack/android.hardware.memtrack-service.hisi.xml b/memtrack/android.hardware.memtrack-service.hisi.xml
+new file mode 100644
+index 0000000..c742607
+--- /dev/null
++++ b/memtrack/android.hardware.memtrack-service.hisi.xml
+@@ -0,0 +1,7 @@
++<manifest version="1.0" type="device">
++    <hal format="aidl">
++        <name>android.hardware.memtrack</name>
++        <version>1</version>
++        <fqname>IMemtrack/default</fqname>
++    </hal>
++</manifest>
+diff --git a/memtrack/service.cpp b/memtrack/service.cpp
+new file mode 100644
+index 0000000..035e1d6
+--- /dev/null
++++ b/memtrack/service.cpp
+@@ -0,0 +1,40 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "android.hardware.memtrack-service.hisi"
++
++#include <android-base/logging.h>
++#include <android/binder_manager.h>
++#include <android/binder_process.h>
++#include <hardware/hardware.h>
++
++#include "Memtrack.h"
++
++using aidl::android::hardware::memtrack::hisi::Memtrack;
++
++int main() {
++    const hw_module_t* module = nullptr;
++    const int error = hw_get_module(MEMTRACK_HARDWARE_MODULE_ID, &module);
++    if (error != 0 || module == nullptr) {
++        LOG(ERROR) << "Cannot load the legacy memtrack module: " << error;
++        return 1;
++    }
++    const auto* memtrack = reinterpret_cast<const memtrack_module_t*>(module);
++    if (memtrack->getMemory == nullptr || (memtrack->init && memtrack->init(memtrack) != 0)) {
++        LOG(ERROR) << "Cannot initialize the legacy memtrack module.";
++        return 1;
++    }
++
++    ABinderProcess_setThreadPoolMaxThreadCount(0);
++    auto service = ndk::SharedRefBase::make<Memtrack>(memtrack);
++    const std::string instance = std::string(Memtrack::descriptor) + "/default";
++    if (AServiceManager_addService(service->asBinder().get(), instance.c_str()) != STATUS_OK) {
++        LOG(ERROR) << "Cannot register the memtrack HAL service.";
++        return 1;
++    }
++    ABinderProcess_joinThreadPool();
++    return 1;
++}

@@ -1,0 +1,66 @@
+diff --git a/libutils/Looper.cpp b/libutils/Looper.cpp
+index 1a930411af81d2c7bd591743222753566a7a1188..d4932668030351b2040280dc166edfe64bf66052 100644
+--- a/libutils/Looper.cpp
++++ b/libutils/Looper.cpp
+@@ -18,6 +18,7 @@
+ #endif
+ 
+ #include <log/log.h>
++#include <pthread.h>
+ #include <sys/eventfd.h>
+ #include <utils/Looper.h>
+ #include <atomic>
+@@ -71,7 +72,23 @@ int SimpleLooperCallback::handleEvent(int fd, int events, void* data) {
+ // Maximum number of file descriptors for which to retrieve poll events each iteration.
+ static const int EPOLL_MAX_EVENTS = 16;
+ 
+-thread_local static sp<Looper> gThreadLocalLooper;
++// Huawei camera constructors wait for a worker Looper while holding the loader
++// lock. C++ thread_local destructor registration takes that same lock; pthread
++// keys keep Looper preparation independent of the dynamic linker.
++static pthread_once_t gTLSOnce = PTHREAD_ONCE_INIT;
++static pthread_key_t gTLSKey = 0;
++
++static void threadLooperDestructor(void* st) {
++    Looper* const self = static_cast<Looper*>(st);
++    if (self != nullptr) {
++        self->decStrong(&gTLSKey);
++    }
++}
++
++static void initLooperTLSKey() {
++    int error = pthread_key_create(&gTLSKey, threadLooperDestructor);
++    LOG_ALWAYS_FATAL_IF(error != 0, "Could not allocate TLS key: %s", strerror(error));
++}
+ 
+ Looper::Looper(bool allowNonCallbacks)
+     : mAllowNonCallbacks(allowNonCallbacks),
+@@ -93,11 +110,26 @@ Looper::~Looper() {
+ }
+ 
+ void Looper::setForThread(const sp<Looper>& looper) {
+-    gThreadLocalLooper = looper;
++    sp<Looper> old = getForThread(); // also initializes the TLS key
++
++    if (looper != nullptr) {
++        looper->incStrong(&gTLSKey);
++    }
++
++    int error = pthread_setspecific(gTLSKey, looper.get());
++    LOG_ALWAYS_FATAL_IF(error != 0, "Could not set thread looper: %s", strerror(error));
++
++    if (old != nullptr) {
++        old->decStrong(&gTLSKey);
++    }
+ }
+ 
+ sp<Looper> Looper::getForThread() {
+-    return gThreadLocalLooper;
++    int result = pthread_once(&gTLSOnce, initLooperTLSKey);
++    LOG_ALWAYS_FATAL_IF(result != 0, "pthread_once failed: %s", strerror(result));
++
++    Looper* looper = static_cast<Looper*>(pthread_getspecific(gTLSKey));
++    return sp<Looper>::fromExisting(looper);
+ }
+ 
+ void Looper::setSkipEpollWaitForZeroTimeout() {

@@ -1,0 +1,20 @@
+diff --git a/camera/Android.bp b/camera/Android.bp
+index f2b818e098f516ecdf866426f0a8615968b2f42f..36f7fa5033273004b3e9e04ccbdcfda090008280 100644
+--- a/camera/Android.bp
++++ b/camera/Android.bp
+@@ -45,6 +45,15 @@ cc_library {
+         "-std=c11",
+     ],
+ 
++    // The vendor CameraDaemon executable exports its own older
++    // camera_metadata_section_bounds/section_names tables. Being the main
++    // executable it wins global symbol lookup, so this library's preemptible
++    // GOT loads of those objects read the older 28-section table and reject
++    // current tags (ANDROID_CONTROL_AUTOFRAMING, 0x10037) while validating
++    // capture requests. Bind internal references to this library's own
++    // definitions; the symbols stay exported for external consumers.
++    ldflags: ["-Wl,-Bsymbolic"],
++
+     product_variables: {
+         eng: {
+             // Enable assert()
